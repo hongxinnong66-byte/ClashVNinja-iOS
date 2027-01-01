@@ -27,7 +27,7 @@ struct HomeDashboardView: View {
         .navigationTitle("Clash V-Ninja")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     Task { await vm.verifyExitResidentialIP() }
                 } label: {

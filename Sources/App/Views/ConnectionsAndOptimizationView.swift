@@ -5,16 +5,25 @@ import UIKit
 struct ActiveConnectionsView: View {
     @EnvironmentObject private var vm: RelayViewModel
 
+    private func connectionNotice(_ title: String, systemImage: String, description: Text) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: systemImage).font(.largeTitle).foregroundStyle(.secondary)
+            Text(title).font(.headline)
+            description.font(.subheadline).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+    }
     var body: some View {
         Group {
             if !vm.isConnected {
-                ContentUnavailableView(
+                connectionNotice(
                     "代理未启动",
                     systemImage: "bolt.slash.circle",
                     description: Text("开启首页 TUN 虚拟网卡或本地代理后，此处实时显示每条请求的链式路由轨迹。")
                 )
             } else if vm.activeConnections.isEmpty {
-                ContentUnavailableView(
+                connectionNotice(
                     "暂无活跃连接",
                     systemImage: "network",
                     description: Text("打开 Safari 或 ChatGPT 发送请求即可实时观测链式转发。")
