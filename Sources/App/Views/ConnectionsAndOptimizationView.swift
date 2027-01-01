@@ -8,13 +8,13 @@ struct ActiveConnectionsView: View {
     var body: some View {
         Group {
             if !vm.isConnected {
-                ContentUnavailableView(
+                ConnectionPlaceholder(
                     "代理未启动",
                     systemImage: "bolt.slash.circle",
                     description: Text("开启首页 TUN 虚拟网卡或本地代理后，此处实时显示每条请求的链式路由轨迹。")
                 )
             } else if vm.activeConnections.isEmpty {
-                ContentUnavailableView(
+                ConnectionPlaceholder(
                     "暂无活跃连接",
                     systemImage: "network",
                     description: Text("打开 Safari 或 ChatGPT 发送请求即可实时观测链式转发。")
@@ -194,5 +194,23 @@ struct SpeedOptimizationView: View {
     private func triggerApply() {
         vm.recompileConfiguration()
         Task { await vm.hotReloadRunningEngine() }
+    }
+}
+
+private struct ConnectionPlaceholder: View {
+    let title: String
+    let icon: String
+    let detail: Text
+    init(_ title: String, systemImage: String, description: Text) {
+        self.title = title
+        self.icon = systemImage
+        self.detail = description
+    }
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon).font(.largeTitle).foregroundStyle(.secondary)
+            Text(title).font(.title2.bold())
+            detail.foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.padding()
     }
 }
