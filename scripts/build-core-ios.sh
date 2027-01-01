@@ -33,8 +33,10 @@ PY
 
 echo "==> Tidying Go module dependencies..."
 cd "${CORE_DIR}"
-go get golang.org/x/mobile/bind@latest
 go mod tidy
+# Keep bind in the module graph after tidy removes tool-only dependencies.
+go get golang.org/x/mobile/bind@latest
+go list -m golang.org/x/mobile
 
 mkdir -p "${ROOT_DIR}/Frameworks"
 rm -rf "${OUT_FRAMEWORK}"
