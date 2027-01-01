@@ -42,7 +42,7 @@ jobs:
 
       - name: Cache compiled iOS core
         id: framework
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: Frameworks/NinjaCore.xcframework
           key: ios-core-macos15-v1-${{ hashFiles('core/**', 'scripts/build-core-ios.sh') }}
@@ -55,24 +55,28 @@ jobs:
           chmod +x scripts/build-core-ios.sh
           ./scripts/build-core-ios.sh
 
+      - name: Save verified framework
+        if: steps.framework.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Frameworks/NinjaCore.xcframework
+          key: ${{ steps.framework.outputs.cache-primary-key }}
+
       - name: Generate Xcode Project via XcodeGen
         run: |
           xcodegen generate
 
       - name: Compile iOS Release App (ARM64)
         run: |
-          xcodebuild clean build \
-            -project ClashVNinja.xcodeproj \
-            -scheme ClashVNinja \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build/DerivedData \
-            ARCHS="arm64" \
-            ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES
+          options=(-project ClashVNinja.xcodeproj -configuration Release -sdk iphoneos
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=YES)
+          if ! xcodebuild build "${options[@]}" -scheme ClashVNinja -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData 2>&1 | tee build-ios.log; then
+            grep -Eiq 'no destinations|unable to find a destination|ineligible destinations' build-ios.log || exit 1
+            xcodebuild build "${options[@]}" -target ClashVNinja \
+              SYMROOT="$PWD/build/DerivedData/Build/Products" OBJROOT="$PWD/build/DerivedData/Build/Intermediates.noindex"
+          fi
 
       - name: Package BariStore/LiveContainer IPA, Paid-Cert IPA & TrollStore TIPA
         run: |
