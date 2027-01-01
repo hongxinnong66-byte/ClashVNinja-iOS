@@ -1,0 +1,122 @@
+name: Build Clash V-Ninja iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build BariStore / LiveContainer / TrollStore IPAs
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: |
+          if [ -d "/Applications/Xcode_16.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.2.app
+          elif [ -d "/Applications/Xcode_16.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.1.app
+          elif [ -d "/Applications/Xcode_16.0.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.0.app
+          fi
+          xcodebuild -version
+
+      - name: Setup Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: true
+          cache-dependency-path: core/go.mod
+
+      - name: Install XcodeGen & ldid
+        run: |
+          brew install xcodegen ldid
+
+      - name: Build Mihomo NinjaCore.xcframework
+        run: |
+          tr -d '\r' < scripts/build-core-ios.sh > scripts/build-core-ios-lf.sh
+          mv scripts/build-core-ios-lf.sh scripts/build-core-ios.sh
+          chmod +x scripts/build-core-ios.sh
+          ./scripts/build-core-ios.sh
+
+      - name: Generate Xcode Project via XcodeGen
+        run: |
+          xcodegen generate
+
+      - name: Compile iOS Release App (ARM64)
+        run: |
+          xcodebuild clean build \
+            -project ClashVNinja.xcodeproj \
+            -scheme ClashVNinja \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            ARCHS="arm64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Package BariStore/LiveContainer IPA, Paid-Cert IPA & TrollStore TIPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/ClashVNinja.app"
+          test -d "${APP_PATH}"
+
+          mkdir -p dist/baristore/Payload dist/unsigned/Payload dist/trollstore/Payload
+
+          # 1. BariStore (Free Apple ID) & LiveContainer Dedicated Edition
+          # Strips PlugIns/PacketTunnel.appex and restricted VPN entitlements so Free Apple ID & LiveContainer never crash!
+          cp -R "${APP_PATH}" dist/baristore/Payload/ClashVNinja.app
+          rm -rf dist/baristore/Payload/ClashVNinja.app/PlugIns
+          rm -f dist/baristore/Payload/ClashVNinja.app/embedded.mobileprovision
+          ldid -S dist/baristore/Payload/ClashVNinja.app/ClashVNinja
+          (cd dist/baristore && zip -qry ../../dist/ClashVNinja-BariStore-LiveContainer.ipa Payload)
+
+          # 2. Standard Full-VPN Unsigned IPA (For Paid Developer Certs in Feather / ESign / BariStore p12)
+          cp -R "${APP_PATH}" dist/unsigned/Payload/ClashVNinja.app
+          (cd dist/unsigned && zip -qry ../../dist/ClashVNinja-FullVPN-PaidCert.ipa Payload)
+
+          # 3. TrollStore Full-VPN TIPA (ldid pre-entitled with NetworkExtension PacketTunnel)
+          cp -R "${APP_PATH}" dist/trollstore/Payload/ClashVNinja.app
+          ldid -SConfig/PacketTunnel.entitlements dist/trollstore/Payload/ClashVNinja.app/PlugIns/PacketTunnel.appex/PacketTunnel
+          ldid -SConfig/App.entitlements dist/trollstore/Payload/ClashVNinja.app/ClashVNinja
+          (cd dist/trollstore && zip -qry ../../dist/ClashVNinja-TrollStore.tipa Payload)
+
+          ls -lh dist/*.ipa dist/*.tipa
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClashVNinja-iOS-IPA-Packages
+          path: |
+            dist/ClashVNinja-BariStore-LiveContainer.ipa
+            dist/ClashVNinja-FullVPN-PaidCert.ipa
+            dist/ClashVNinja-TrollStore.tipa
+          retention-days: 30
+
+      - name: Publish Direct HTTPS IPA Links to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-ipa
+          name: "Clash V-Ninja iOS 最新安装包 (支持 BariStore 直链 & LiveContainer)"
+          body: |
+            ### 手机直接下载安装说明
+            1. **BariStore（免费 Apple ID）与 LiveContainer 用户**：请直接下载或复制下方 **`ClashVNinja-BariStore-LiveContainer.ipa`** 的链接导入安装（内置静音后台保活 + 本地 PAC/SOCKS5 极速住宅中转，无扩展权限冲突）。
+            2. **付费开发者 `.p12` 证书用户**：请下载 **`ClashVNinja-FullVPN-PaidCert.ipa`** 签名安装（支持系统级 TUN 虚拟网卡）。
+            3. **巨魔 TrollStore 用户**：请下载 **`ClashVNinja-TrollStore.tipa`** 免签直装。
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          files: |
+            dist/ClashVNinja-BariStore-LiveContainer.ipa
+            dist/ClashVNinja-FullVPN-PaidCert.ipa
+            dist/ClashVNinja-TrollStore.tipa

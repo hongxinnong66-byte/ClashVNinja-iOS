@@ -1,0 +1,79 @@
+name: ClashVNinja
+options:
+  bundleIdPrefix: com.clashvninja
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_BITCODE: NO
+    OTHER_LDFLAGS:
+      - "$(inherited)"
+      - "-ObjC"
+      - "-lresolv"
+
+targets:
+  ClashVNinja:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources/Shared
+      - path: Sources/App
+    info:
+      path: Config/App-Info.plist
+    entitlements:
+      path: Config/App.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clashvninja.ios
+        PRODUCT_NAME: ClashVNinja
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    dependencies:
+      - target: PacketTunnel
+        embed: true
+      - framework: Frameworks/NinjaCore.xcframework
+        embed: false
+      - sdk: AVFoundation.framework
+      - sdk: Network.framework
+      - sdk: NetworkExtension.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
+
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources/Shared
+      - path: Sources/PacketTunnel
+        excludes:
+          - "*.h"
+    info:
+      path: Config/PacketTunnel-Info.plist
+    entitlements:
+      path: Config/PacketTunnel.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clashvninja.ios.PacketTunnel
+        PRODUCT_NAME: PacketTunnel
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/PacketTunnel/PacketTunnelBridge.h"
+    dependencies:
+      - framework: Frameworks/NinjaCore.xcframework
+        embed: false
+      - sdk: AVFoundation.framework
+      - sdk: Network.framework
+      - sdk: NetworkExtension.framework
+      - sdk: Security.framework
+      - sdk: libresolv.tbd
