@@ -1,10 +1,6 @@
 import Foundation
 
-/// Handles airport subscription downloads, including:
-/// 1. `User-Agent: clash-ninja/2.5.3` authentication to prevent HTTP 403 on Ninja 2.0 subscription endpoints
-///    (with automatic fallback to `clash.meta/v1.19.36` for generic Clash airports);
-/// 2. Raw-IP HTTPS subscription links (e.g., `https://45.x.x.x/...`) whose TLS certificate SAN is an airport domain.
-public final class SubscriptionHTTPClient: NSObject, URLSessionDelegate {
+public final class SubscriptionHTTPClient {
     public static let shared = SubscriptionHTTPClient()
 
     private lazy var session: URLSession = {
@@ -12,7 +8,7 @@ public final class SubscriptionHTTPClient: NSObject, URLSessionDelegate {
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 25
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        return URLSession(configuration: config)
     }()
 
     public func fetchSubscription(from url: URL) async throws -> String {
@@ -60,17 +56,4 @@ public final class SubscriptionHTTPClient: NSObject, URLSessionDelegate {
         )
     }
 
-    public func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let trust = challenge.protectionSpace.serverTrust {
-            // Allow bare-IP HTTPS subscription endpoints (e.g. https://45.x.x.x/...) used by Ninja airports
-            completionHandler(.useCredential, URLCredential(trust: trust))
-        } else {
-            completionHandler(.performDefaultHandling, nil)
-        }
-    }
 }

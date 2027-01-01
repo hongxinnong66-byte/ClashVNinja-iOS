@@ -9,8 +9,8 @@ OUT_FRAMEWORK="${ROOT_DIR}/Frameworks/NinjaCore.xcframework"
 echo "==> Preparing Go & gomobile toolchain..."
 export CGO_ENABLED=1
 
-go install golang.org/x/mobile/cmd/gomobile@latest
-go install golang.org/x/mobile/cmd/gobind@latest
+go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
 export PATH="$(go env GOPATH)/bin:${PATH}"
 
 gomobile init
@@ -35,7 +35,7 @@ echo "==> Tidying Go module dependencies..."
 cd "${CORE_DIR}"
 go mod tidy
 # Keep bind in the module graph after tidy removes tool-only dependencies.
-go get golang.org/x/mobile/bind@latest
+go get golang.org/x/mobile/bind@v0.0.0-20261210021432-8278c22f72ca
 go list -m golang.org/x/mobile
 
 mkdir -p "${ROOT_DIR}/Frameworks"
