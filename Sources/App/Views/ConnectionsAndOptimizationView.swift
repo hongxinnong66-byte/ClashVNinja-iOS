@@ -5,6 +5,26 @@ import UIKit
 struct ActiveConnectionsView: View {
     @EnvironmentObject private var vm: RelayViewModel
 
+    @State private var query = ""
+    @State private var confirmClose = false
+    @State private var order = 0
+    @State private var paused = false
+    @State private var frozen: [ActiveConnectionItem] = []
+    private var visible: [ActiveConnectionItem] {
+        let items = (paused ? frozen : vm.activeConnections).filter {
+            query.isEmpty || [$0.metadata.host, $0.metadata.destinationIP, $0.metadata.network, $0.rule, $0.chains.joined(separator: " ")].joined(separator: " ").localizedCaseInsensitiveContains(query)
+        }
+        if order == 1 { return items.sorted { $0.download > $1.download } }
+        if order == 2 { return items.sorted { $0.upload > $1.upload } }
+        return items.sorted { $0.start > $1.start }
+    }
+    func close(_ id: String = "") {
+        Task {
+            do { _ = try await Controller.request(id.isEmpty ? "connections" : "connections/" + id, method: "DELETE") }
+            catch { vm.alertMessage = "断开失败，请刷新后重试。" }
+        }
+    }
+
     var body: some View {
         Group {
             if !vm.isConnected {
@@ -13,14 +33,14 @@ struct ActiveConnectionsView: View {
                     systemImage: "bolt.slash.circle",
                     description: Text("开启首页 TUN 虚拟网卡或本地代理后，此处实时显示每条请求的链式路由轨迹。")
                 )
-            } else if vm.activeConnections.isEmpty {
+            } else if !paused && vm.activeConnections.isEmpty {
                 ConnectionPlaceholder(
                     "暂无活跃连接",
                     systemImage: "network",
                     description: Text("打开 Safari 或 ChatGPT 发送请求即可实时观测链式转发。")
                 )
             } else {
-                List(vm.activeConnections) { item in
+                List(visible) { item in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
                             Text(item.metadata.host.isEmpty ? item.metadata.destinationIP : item.metadata.host)
@@ -51,8 +71,30 @@ struct ActiveConnectionsView: View {
                         }
                     }
                     .padding(.vertical, 3)
+                    .swipeActions { Button("断开", role: .destructive) { close(item.id) } }
+                    .contextMenu {
+                        Button("复制目标地址") { UIPasteboard.general.string = item.metadata.host.isEmpty ? item.metadata.destinationIP : item.metadata.host }
+                        Button("复制链路") { UIPasteboard.general.string = item.chains.reversed().joined(separator: " → ") }
+                    }
                 }
             }
+        }
+        .searchable(text: $query, prompt: "域名、IP、协议、规则或节点")
+        .toolbar {
+            Menu {
+                Picker("排序", selection: $order) {
+                    Text("最新").tag(0)
+                    Text("下载量").tag(1)
+                    Text("上传量").tag(2)
+                }
+                Button(paused ? "继续刷新" : "暂停刷新") { frozen = vm.activeConnections; paused.toggle() }
+                Button("断开全部", role: .destructive) { confirmClose = true }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .disabled(!vm.isConnected)
+        }
+        .onChange(of: vm.isConnected) { _ in paused = false; frozen = [] }
+        .confirmationDialog("断开全部连接？", isPresented: $confirmClose) {
+            Button("断开全部（包括筛选外的连接）", role: .destructive) { close() }
         }
         .navigationTitle("活跃连接 (\(vm.activeConnections.count))")
     }

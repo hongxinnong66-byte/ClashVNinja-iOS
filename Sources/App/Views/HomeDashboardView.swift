@@ -14,11 +14,47 @@ struct HomeDashboardView: View {
         ScrollView {
             VStack(spacing: 14) {
                 topBrandBanner
+                NavigationLink { RulesView() } label: {
+                    HStack {
+                        Label(vm.currentName, systemImage: "doc.text")
+                        Spacer()
+                        Text("\(vm.ruleLines.count) 条规则").font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.padding(14).background(cardBackground)
+                }
                 networkSwitchCard
-                currentChainNodeCard
-                staticResidentialCard
                 routingModeCard
+                if vm.activeProfile != .full {
+                    currentChainNodeCard
+                    staticResidentialCard
+                } else {
+                    NavigationLink { ProxyGroupsView() } label: {
+                        HStack {
+                            Label("当前策略组", systemImage: "wifi")
+                            Spacer()
+                            Text("\(vm.groupNames.count) 组").font(.caption)
+                            Image(systemName: "chevron.right")
+                        }.padding(14).background(cardBackground)
+                    }
+                }
                 trafficWaveformCard
+                VStack(spacing: 12) {
+                    NavigationLink { SiteTestsView() } label: {
+                        Label("网站测试与 IP 信息", systemImage: "safari")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }
+                    if let info = vm.exitIPInfo {
+                        LabeledContent(info.country ?? "出口 IP", value: info.ip).font(.footnote)
+                    }
+                    Divider()
+                    NavigationLink { ProxiesAndSubsView() } label: {
+                        Label("订阅", systemImage: "tray.full")
+                        Spacer()
+                        Text(vm.subscriptionLastUpdated).font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                    }
+                }.padding(14).background(cardBackground)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -112,7 +148,7 @@ struct HomeDashboardView: View {
                         return
                     }
                     if mode == .packetTunnel && !vm.hasBundledPacketTunnel {
-                        vm.alertMessage = "当前安装的是 BariStore / LiveContainer 免扩展专版（适配免费个人 Apple ID），已自动锁定为「本地代理 + 静音后台常驻」模式。"
+                        vm.alertMessage = "当前已内置 Mihomo，但此安装包不含 VPN 扩展。LiveContainer 无法注册扩展。请使用独立安装且主应用与扩展均已获 Packet Tunnel 授权的 FullVPN 版。"
                         return
                     }
                     vm.tunnelMode = mode
@@ -136,7 +172,7 @@ struct HomeDashboardView: View {
                 }
             }
 
-            Text(vm.tunnelMode.hint)
+            Text(vm.hasBundledPacketTunnel ? vm.tunnelMode.hint : "Mihomo 已内置 · 本地代理版不含 VPN 扩展。LiveContainer 无法注册 TUN，需独立签名安装 FullVPN。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 10)
@@ -173,9 +209,9 @@ struct HomeDashboardView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(isOn: $vm.enableBackgroundKeepAlive) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("后台静音常驻保活 (BariStore / LiveContainer 必开)")
+                            Text("后台静音播放")
                                 .font(.caption.weight(.semibold))
-                            Text("零音量静音循环保活，切到后台用 ChatGPT / Safari 不断连、不影响听歌刷视频")
+                            Text("下次启动代理时生效。iOS 仍可能暂停后台应用。")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -236,7 +272,7 @@ struct HomeDashboardView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(vm.activeStaticName)
                         .font(.subheadline.weight(.bold))
-                    Text("Socks5 静态住宅出口 · QUIC加速已开")
+                    Text("SOCKS5 静态住宅出口")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -452,7 +488,7 @@ struct HomeDashboardView: View {
                 }
             }
 
-            Text(vm.routingMode.subtitle)
+            Text(vm.routingMode == .rule ? "按「\(vm.currentName)」从上到下匹配" : vm.routingMode.subtitle)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
@@ -499,6 +535,13 @@ struct HomeDashboardView: View {
 
             TrafficSparklineCanvas(points: vm.trafficHistory)
                 .frame(height: 68)
+            HStack {
+                Label(ByteCountFormatter.string(fromByteCount: vm.upTotal, countStyle: .file), systemImage: "arrow.up.circle").foregroundStyle(.orange)
+                Spacer()
+                Label(ByteCountFormatter.string(fromByteCount: vm.downTotal, countStyle: .file), systemImage: "arrow.down.circle").foregroundStyle(.blue)
+                Spacer()
+                Label(String(vm.activeConnections.count), systemImage: "link").foregroundStyle(.green)
+            }.font(.caption.monospacedDigit())
         }
         .padding(14)
         .background(cardBackground)

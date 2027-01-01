@@ -25,6 +25,8 @@ type socks5Endpoint struct {
 
 // relayBuildRequest is passed as JSON from SwiftUI to build an optimized Mihomo YAML.
 type relayBuildRequest struct {
+    Profile string
+    Source string
 	Mode              string           `json:"mode"`              // "rule", "global", "direct"
 	MixedPort         int              `json:"mixedPort"`         // default 7890
 	SocksPort         int              `json:"socksPort"`         // default 1080
@@ -43,6 +45,8 @@ type relayBuildRequest struct {
 
 // relayBuildResponse is returned via CompileRelayJSON so SwiftUI never hits NSError** pointer bridging differences.
 type relayBuildResponse struct {
+    Rules []string
+    Groups []string
 	OK                  bool     `json:"ok"`
 	Error               string   `json:"error,omitempty"`
 	ValidNodeNames      []string `json:"validNodeNames"`
@@ -270,7 +274,9 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 		cfg["secret"] = req.ControllerSecret
 	}
 
-	outBytes, err := yaml.Marshal(cfg)
+	activeRules, groups, err := configureProfile(cfg, req, rules)
+    if err != nil { return nil, err }
+    outBytes, err := yaml.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("marshal yaml failed: %w", err)
 	}
@@ -278,6 +284,7 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 	return &relayBuildResponse{
 		OK:                  true,
 		ValidNodeNames:      frontNames,
+        Rules: activeRules, Groups: groups,
 		SkippedNinjaNodes:   skippedNinja,
 		TotalParsed:         len(frontNames),
 		GeneratedConfigYAML: string(outBytes),

@@ -24,6 +24,8 @@ mkdir -p "${ROOT_DIR}/Frameworks"
 rm -rf "${OUT_FRAMEWORK}"
 
 echo "==> Compiling NinjaCore.xcframework (iOS arm64 + gVisor user-space TUN stack)..."
+go test ./ninjacore/relay_builder.go ./ninjacore/profile.go ./ninjacore/profile_test.go
+
 gomobile bind \
   -v \
   -target=ios \

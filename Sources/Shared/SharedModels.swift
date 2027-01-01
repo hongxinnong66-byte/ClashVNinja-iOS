@@ -52,7 +52,7 @@ public enum ProxyRoutingMode: String, Codable, CaseIterable, Identifiable {
     public var subtitle: String {
         switch self {
         case .rule: return "国内应用直连，AI 与海外流量走静态住宅 SOCKS5 出口"
-        case .global: return "所有网络流量强制经过前置专线 → 静态住宅 SOCKS5"
+        case .global: return "使用 GLOBAL 策略组选择的出口，请在代理页确认节点"
         case .direct: return "全部流量走手机本地网络直连，不经过任何代理"
         }
     }
@@ -74,7 +74,7 @@ public enum EngineTunnelMode: String, Codable, CaseIterable, Identifiable {
     public var hint: String {
         switch self {
         case .packetTunnel:
-            return "接管全机 App 流量（需巨魔 TrollStore 或带 NetworkExtension 权限证书签名）"
+            return "需要独立安装，主应用与扩展须具备 Packet Tunnel 签名权限"
         case .localProxy:
             return "启动本机 127.0.0.1:7890 HTTP / 1080 SOCKS5（免费个人 Apple ID 自签可用）"
         }
@@ -182,7 +182,21 @@ public struct GoSocks5DTO: Codable {
     public let udp: Bool
 }
 
+enum ProfileKind: String, CaseIterable, Identifiable, Codable {
+    case builtIn = "默认规则", rules = "自定义规则", full = "完整配置"
+    var id: String { rawValue }
+    var code: String {
+        switch self {
+        case .builtIn: return "default"
+        case .rules: return "rules"
+        case .full: return "full"
+        }
+    }
+}
+
 public struct GoRelayBuildRequestDTO: Codable {
+    let profile: String
+    let source: String
     public let mode: String
     public let mixedPort: Int
     public let socksPort: Int
@@ -200,6 +214,8 @@ public struct GoRelayBuildRequestDTO: Codable {
 }
 
 public struct GoRelayBuildResponseDTO: Codable {
+    let Rules: [String]?
+    let Groups: [String]?
     public let ok: Bool
     public let error: String?
     public let validNodeNames: [String]?
