@@ -15,10 +15,16 @@ export PATH="$(go env GOPATH)/bin:${PATH}"
 
 gomobile init
 
-echo "==> Fetching kimoefox/Clash.Meta (Mihomo + Native Ninja 2.0 Protocol Core)..."
+echo "==> Fetching verified kimoefox/Clash.Meta commit (Ninja 2.0 Protocol Core)..."
 rm -rf "${MIHOMO_SRC}"
-git clone --depth 1 --branch v1.19.36-F1 https://github.com/kimoefox/Clash.Meta.git "${MIHOMO_SRC}" \
-  || git clone --depth 1 --branch Alpha https://github.com/kimoefox/Clash.Meta.git "${MIHOMO_SRC}"
+mkdir -p "${MIHOMO_SRC}"
+TMP_ZIP="$(mktemp -t mihomo-ninja.XXXXXX.zip)"
+trap 'rm -f "${TMP_ZIP}"' EXIT
+
+curl -fsSL --retry 3 \
+  "https://codeload.github.com/kimoefox/Clash.Meta/zip/bbeb270e9cf979a2f6dac5e65822f7af9bd9b791" \
+  -o "${TMP_ZIP}"
+tar -xf "${TMP_ZIP}" -C "${MIHOMO_SRC}" --strip-components 1
 
 echo "==> Patching upstream Ninja 2.0 cname prefix deobfuscation bug in obf.go..."
 python3 - "${MIHOMO_SRC}/transport/ninja/obf.go" <<'PY'
@@ -33,10 +39,8 @@ PY
 
 echo "==> Tidying Go module dependencies..."
 cd "${CORE_DIR}"
-go mod tidy
-# Keep bind in the module graph after tidy removes tool-only dependencies.
 go get golang.org/x/mobile/bind@v0.0.0-20261210021432-8278c22f72ca
-go list -m golang.org/x/mobile
+go mod tidy
 
 mkdir -p "${ROOT_DIR}/Frameworks"
 rm -rf "${OUT_FRAMEWORK}"
