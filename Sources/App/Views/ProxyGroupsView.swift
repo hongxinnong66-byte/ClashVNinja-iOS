@@ -147,7 +147,7 @@ struct ProxyGroupsView: View {
 
 enum Controller {
     static func request(_ path: String, method: String = "GET") async throws -> Data {
-        guard let url = URL(string: "http://127.0.0.1:9090/" + path) else { throw URLError(.badURL) }
+        guard let url = URL(string: "http://127.0.0.1:19786/" + path) else { throw URLError(.badURL) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         req.httpMethod = method
         let (data, resp) = try await URLSession.shared.data(for: req)

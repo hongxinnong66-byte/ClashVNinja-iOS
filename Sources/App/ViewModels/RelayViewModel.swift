@@ -108,7 +108,7 @@ public final class RelayViewModel: ObservableObject {
     private var telemetryTimer: Timer?
     private var prevUploadTotal: Int64 = 0
     private var prevDownloadTotal: Int64 = 0
-    private let controllerBaseURL = URL(string: "http://127.0.0.1:9090")!
+    private let controllerBaseURL = URL(string: "http://127.0.0.1:19786")!
 
     public init() {
         self.subscriptionURL = defaults.string(forKey: "cvn.subURL") ?? ""
@@ -203,9 +203,26 @@ public final class RelayViewModel: ObservableObject {
 
     // MARK: - Subscription Fetcher
 
+    func importFrontNodes(_ content: String) -> Bool {
+        guard content.utf8.count <= 4_194_304 else {
+            alertMessage = "订阅超过 4 MB，未替换节点。"
+            return false
+        }
+        guard let preview = compile(.builtIn, "", candidate: content) else { return false }
+        guard preview.validNodeNames?.isEmpty == false else {
+            let ninja = preview.skippedNinjaNodes?.isEmpty == false || content.lowercased().contains("ninja://")
+            alertMessage = (ninja ? "检测到私有 Ninja 节点，当前内核无法连接。" : "未识别到支持的前置节点。") + "请在服务商后台选择「开源协议订阅系统 → Clash 订阅」。原节点已保留。"
+            return false
+        }
+        guard let result = compile(activeProfile, activeSource, candidate: content) else { return false }
+        subscriptionRawContent = content
+        accept(result)
+        return true
+    }
+
     public func updateSubscription() async {
         let trimmed = subscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), url.scheme?.hasPrefix("http") == true else {
+        guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
             alertMessage = "请输入有效的 http/https 机场订阅链接，或直接在下方粘贴 Clash YAML / 节点链接。"
             return
         }
@@ -221,7 +238,7 @@ public final class RelayViewModel: ObservableObject {
 
             let (data, response) = try await URLSession.shared.data(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                alertMessage = "订阅请求失败（HTTP \(http.statusCode)）"
+                alertMessage = http.statusCode == 403 ? "服务器拒绝订阅（403），原节点已保留。请检查订阅有效期和访问权限。若使用 Ninja 专用链接，请改用开源协议的 Clash 订阅。" : "订阅请求失败（HTTP \(http.statusCode)）"
                 return
             }
             guard let content = String(data: data, encoding: .utf8), !content.isEmpty else {
@@ -229,14 +246,13 @@ public final class RelayViewModel: ObservableObject {
                 return
             }
 
+            guard importFrontNodes(content) else { return }
             defaults.set(SubscriptionInfo.summary(response as? HTTPURLResponse), forKey: "cvn.usage")
-            subscriptionRawContent = content
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             subscriptionLastUpdated = formatter.string(from: Date())
-            recompileConfiguration()
 
-            if isConnected {
+            if isConnected && activeProfile != .full {
                 await hotReloadRunningEngine()
             }
         } catch {
@@ -280,7 +296,7 @@ public final class RelayViewModel: ObservableObject {
         return true
     }
 
-    func compile(_ kind: ProfileKind, _ source: String) -> GoRelayBuildResponseDTO? {
+    func compile(_ kind: ProfileKind, _ source: String, candidate: String? = nil) -> GoRelayBuildResponseDTO? {
         let endpointsDTO = staticEndpoints.map {
             GoSocks5DTO(
                 name: $0.name,
@@ -302,9 +318,9 @@ public final class RelayViewModel: ObservableObject {
             mode: routingMode.rawValue,
             mixedPort: 7890,
             socksPort: 1080,
-            controllerAddr: "127.0.0.1:9090",
+            controllerAddr: "127.0.0.1:19786",
             controllerSecret: "",
-            subscriptionRaw: subscriptionRawContent,
+            subscriptionRaw: candidate ?? subscriptionRawContent,
             staticEndpoints: endpointsDTO,
             activeStaticName: activeStaticName,
             blockQuicUDP: blockQuicUDP,
@@ -554,7 +570,7 @@ public final class RelayViewModel: ObservableObject {
     func selectProxyInMihomo(group: String, target: String) async {
         guard isConnected else { return }
         let encodedGroup = group.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? group
-        guard let url = URL(string: "http://127.0.0.1:9090/proxies/\(encodedGroup)") else { return }
+        guard let url = URL(string: "http://127.0.0.1:19786/proxies/\(encodedGroup)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.timeoutInterval = 3
@@ -598,7 +614,7 @@ public final class RelayViewModel: ObservableObject {
     nonisolated static func measureNodeDelay(name: String) async -> Int? {
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
         let target = UserDefaults.standard.string(forKey: "cvn.delayURL") ?? "https://www.gstatic.com/generate_204"
-        var parts = URLComponents(string: "http://127.0.0.1:9090/proxies/\(encoded)/delay")
+        var parts = URLComponents(string: "http://127.0.0.1:19786/proxies/\(encoded)/delay")
         parts?.queryItems = [URLQueryItem(name: "timeout", value: "4500"), URLQueryItem(name: "url", value: target)]
         guard let url = parts?.url else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 5)
@@ -710,7 +726,7 @@ public final class RelayViewModel: ObservableObject {
         }
 
         // 1. Poll Mihomo /connections for byte totals & active stream list
-        if let url = URL(string: "http://127.0.0.1:9090/connections") {
+        if let url = URL(string: "http://127.0.0.1:19786/connections") {
             var req = URLRequest(url: url, timeoutInterval: 1.2)
             req.cachePolicy = .reloadIgnoringLocalCacheData
             if let (data, _) = try? await URLSession.shared.data(for: req),

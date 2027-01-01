@@ -33,7 +33,7 @@ type relayBuildRequest struct {
 	Mode              string           `json:"mode"`              // "rule", "global", "direct"
 	MixedPort         int              `json:"mixedPort"`         // default 7890
 	SocksPort         int              `json:"socksPort"`         // default 1080
-	ControllerAddr    string           `json:"controllerAddr"`    // default "127.0.0.1:9090"
+	ControllerAddr    string           `json:"controllerAddr"`    // default "127.0.0.1:19786"
 	ControllerSecret  string           `json:"controllerSecret"`  // optional REST API secret
 	SubscriptionRaw   string           `json:"subscriptionRaw"`   // Clash YAML or Base64 URI lines
 	StaticEndpoints   []socks5Endpoint `json:"staticEndpoints"`   // One or more static residential SOCKS5 nodes
@@ -105,7 +105,7 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 		req.SocksPort = 1080
 	}
 	if req.ControllerAddr == "" {
-		req.ControllerAddr = "127.0.0.1:9090"
+		req.ControllerAddr = "127.0.0.1:19786"
 	}
 	if req.Mode == "" {
 		req.Mode = "rule"

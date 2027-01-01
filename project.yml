@@ -32,7 +32,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Config/App.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.clashvninja.ios
         PRODUCT_NAME: ClashVNinja
-        MARKETING_VERSION: "1.1.0"
+        MARKETING_VERSION: "1.1.1"
         CURRENT_PROJECT_VERSION: "2"
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
     dependencies:
@@ -62,7 +62,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Config/PacketTunnel.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.clashvninja.ios.PacketTunnel
         PRODUCT_NAME: PacketTunnel
-        MARKETING_VERSION: "1.1.0"
+        MARKETING_VERSION: "1.1.1"
         CURRENT_PROJECT_VERSION: "2"
         APPLICATION_EXTENSION_API_ONLY: YES
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Sources/PacketTunnel/PacketTunnelBridge.h"

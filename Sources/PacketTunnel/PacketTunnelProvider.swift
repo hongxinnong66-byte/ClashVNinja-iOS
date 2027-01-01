@@ -90,7 +90,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "198.19.0.2")
         settings.mtu = 1500
 
-        // IPv4 virtual interface + LAN bypass routes so local controller (127.0.0.1:9090) & AirDrop never loop
+        // IPv4 virtual interface + LAN bypass routes so local controller (127.0.0.1:19786) & AirDrop never loop
         let ipv4 = NEIPv4Settings(addresses: ["198.19.0.1"], subnetMasks: ["255.255.255.252"])
         ipv4.includedRoutes = [NEIPv4Route.default()]
         ipv4.excludedRoutes = [

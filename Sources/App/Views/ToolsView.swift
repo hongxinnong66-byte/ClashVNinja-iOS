@@ -112,7 +112,7 @@ struct CoreLogView: View {
         .task(id: "\(vm.isConnected)-\(level)-\(paused)") {
             socket?.cancel(with: .goingAway, reason: nil)
             guard vm.isConnected && !paused else { status = "已暂停"; return }
-            let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:9090/logs?level=" + level)!)
+            let task = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:19786/logs?level=" + level)!)
             socket = task
             task.resume()
             status = "实时日志 · 仅在本页保留最近 300 条"

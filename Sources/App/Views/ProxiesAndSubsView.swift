@@ -3,6 +3,7 @@ import SwiftUI
 struct ProxiesAndSubsView: View {
     @EnvironmentObject private var vm: RelayViewModel
     @AppStorage("cvn.usage") var usage = ""
+    @State private var draft = ""
     @State private var showManualSubEditor = false
     @State private var showAddStaticSheet = false
     @State private var newStatic = Socks5EndpointModel(name: "住宅IP-2", server: "", port: 443)
@@ -39,6 +40,7 @@ struct ProxiesAndSubsView: View {
                     Spacer()
 
                     Button("手动粘贴节点 / YAML") {
+                        draft = vm.subscriptionRawContent
                         showManualSubEditor = true
                     }
                     .font(.caption.weight(.semibold))
@@ -53,7 +55,7 @@ struct ProxiesAndSubsView: View {
             } header: {
                 Text("1. 前置机场订阅 (跳板专线池)")
             } footer: {
-                Text("支持标准 Clash.Meta (Mihomo) YAML 与 Base64 节点订阅（SS / Trojan / VLESS-Reality / VMess / Hysteria2 / AnyTLS）。更新时间：\(vm.subscriptionLastUpdated)")
+                Text("私有 Ninja 请改用「开源协议订阅系统 → Clash 订阅」。支持标准 Clash.Meta (Mihomo) YAML 与 Base64 节点订阅（SS / Trojan / VLESS-Reality / VMess / Hysteria2 / AnyTLS）。更新时间：\(vm.subscriptionLastUpdated)")
             }
 
             // 2. Multiple Static Residential SOCKS5 Pool
@@ -188,7 +190,7 @@ struct ProxiesAndSubsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
 
-                TextEditor(text: $vm.subscriptionRawContent)
+                TextEditor(text: $draft)
                     .font(.caption.monospaced())
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color(UIColor.secondarySystemBackground)))
@@ -200,9 +202,10 @@ struct ProxiesAndSubsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("解析并应用") {
-                        vm.recompileConfiguration()
-                        Task { await vm.hotReloadRunningEngine() }
                         showManualSubEditor = false
+                        if vm.importFrontNodes(draft), vm.isConnected, vm.activeProfile != .full {
+                            Task { await vm.hotReloadRunningEngine() }
+                        }
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) {
