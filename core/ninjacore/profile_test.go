@@ -79,3 +79,76 @@ func TestMobileImport(t *testing.T) {
 		t.Fatal("mixed subscription")
 	}
 }
+
+/*
+Subscription importer integration tests: all hosts and credentials are synthetic.
+
+	Exercise the same exported bridge called by RelayViewModel; never dial a server.
+*/
+func TestNinjaSubscriptionBridge(t *testing.T) {
+	compile := func(t *testing.T, profile, sub, source string) relayBuildResponse {
+		t.Helper()
+		b, err := json.Marshal(relayBuildRequest{Profile: profile, SubscriptionRaw: sub, Source: source})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result relayBuildResponse
+		if err := json.Unmarshal([]byte(CompileRelayJSON(string(b))), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	const key = " local fixture value "
+	const row = "proxies:\n  - name: fixture\n    type: ninja\n    server: fixture.invalid\n    port: 443\n    method: aes-128-gcm\n    password: fixture-only\n"
+	node := func(t *testing.T, config string) map[string]any {
+		t.Helper()
+		var parsed struct {
+			Proxies []map[string]any `yaml:"proxies"`
+		}
+		if err := yaml.Unmarshal([]byte(config), &parsed); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range parsed.Proxies {
+			if p["name"] == "fixture" {
+				return p
+			}
+		}
+		t.Fatal("fixture absent from generated configuration")
+		return nil
+	}
+	for _, field := range []string{"node-password", "node_password"} {
+		for _, profile := range []string{"default", "full"} {
+			t.Run(profile+"/"+field, func(t *testing.T) {
+				src := row + "    " + field + ": '" + key + "'\n"
+				var r relayBuildResponse
+				if profile == "full" {
+					r = compile(t, "full", "", src+"rules: ['MATCH,fixture']\n")
+				} else {
+					r = compile(t, "default", src, "")
+					if !reflect.DeepEqual(r.ValidNodeNames, []string{"fixture"}) {
+						t.Fatal("UI preview missing fixture")
+					}
+				}
+				if !r.OK {
+					t.Fatal("valid fixture rejected")
+				}
+				p := node(t, r.GeneratedConfigYAML)
+				if p["node-password"] != key || p["node_password"] != nil || p["type"] != "ninja" {
+					t.Fatal("canonical field was not preserved")
+				}
+			})
+		}
+	}
+	invalid := row + "    node_password: '  '\n"
+	bad := compile(t, "default", invalid, "")
+	if !bad.OK || len(bad.ValidNodeNames) != 0 || !reflect.DeepEqual(bad.SkippedNinjaNodes, []string{"fixture"}) {
+		t.Fatal("UI must refuse replacing a subscription with zero valid nodes")
+	}
+	if r := compile(t, "full", "", invalid+"rules: ['MATCH,fixture']\n"); r.OK {
+		t.Fatal("invalid full profile accepted")
+	}
+	denied := compile(t, "default", "<html><title>403 Forbidden</title></html>", "")
+	if len(denied.ValidNodeNames) != 0 {
+		t.Fatal("HTTP denial body misidentified as subscription")
+	}
+}

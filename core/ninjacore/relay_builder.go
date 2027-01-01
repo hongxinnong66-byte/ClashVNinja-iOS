@@ -25,11 +25,11 @@ type socks5Endpoint struct {
 
 // relayBuildRequest is passed as JSON from SwiftUI to build an optimized Mihomo YAML.
 type relayBuildRequest struct {
-    DNSOverride string
-    LogLevel string
-    Unified *bool
-    Profile string
-    Source string
+	DNSOverride       string
+	LogLevel          string
+	Unified           *bool
+	Profile           string
+	Source            string
 	Mode              string           `json:"mode"`              // "rule", "global", "direct"
 	MixedPort         int              `json:"mixedPort"`         // default 7890
 	SocksPort         int              `json:"socksPort"`         // default 1080
@@ -48,8 +48,8 @@ type relayBuildRequest struct {
 
 // relayBuildResponse is returned via CompileRelayJSON so SwiftUI never hits NSError** pointer bridging differences.
 type relayBuildResponse struct {
-    Rules []string
-    Groups []string
+	Rules               []string
+	Groups              []string
 	OK                  bool     `json:"ok"`
 	Error               string   `json:"error,omitempty"`
 	ValidNodeNames      []string `json:"validNodeNames"`
@@ -59,21 +59,22 @@ type relayBuildResponse struct {
 }
 
 var supportedMihomoTypes = map[string]bool{
-	"ss":          true,
-	"ssr":         true,
-	"vmess":       true,
-	"vless":       true,
-	"trojan":      true,
-	"hysteria":    true,
-	"hysteria2":   true,
-	"tuic":        true,
-	"wireguard":   true,
-	"http":        true,
-	"socks5":      true,
-	"snell":       true,
-	"anytls":      true,
-	"mieru":       true,
-	"ssh":         true,
+	"ninja":     true,
+	"ss":        true,
+	"ssr":       true,
+	"vmess":     true,
+	"vless":     true,
+	"trojan":    true,
+	"hysteria":  true,
+	"hysteria2": true,
+	"tuic":      true,
+	"wireguard": true,
+	"http":      true,
+	"socks5":    true,
+	"snell":     true,
+	"anytls":    true,
+	"mieru":     true,
+	"ssh":       true,
 }
 
 // CompileRelayJSON compiles an iOS memory-safe, zero-QUIC-lag SOCKS5 chained Mihomo configuration
@@ -278,29 +279,39 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 	}
 
 	activeRules, groups, err := configureProfile(cfg, req, rules)
-    if err != nil { return nil, err }
-    if req.DNSOverride != "" {
-        var dns map[string]any
-        if err := yaml.Unmarshal([]byte(req.DNSOverride), &dns); err != nil || len(dns)==0 {
-            return nil, fmt.Errorf("DNS 覆写需要有效的 YAML 映射")
-        }
-        if nested, ok := dns["dns"].(map[string]any); ok { dns=nested }
-        if _,ok:=dns["nameserver"].([]any); !ok {return nil,fmt.Errorf("DNS 覆写缺少 nameserver 列表")}
-        dns["enable"]=true
-        dns["listen"]="127.0.0.1:1053"
-        cfg["dns"]=dns
-    }
-    if req.LogLevel!="" { cfg["log-level"]=req.LogLevel }
-    if req.Unified!=nil { cfg["unified-delay"]=*req.Unified }
-    outBytes, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if req.DNSOverride != "" {
+		var dns map[string]any
+		if err := yaml.Unmarshal([]byte(req.DNSOverride), &dns); err != nil || len(dns) == 0 {
+			return nil, fmt.Errorf("DNS 覆写需要有效的 YAML 映射")
+		}
+		if nested, ok := dns["dns"].(map[string]any); ok {
+			dns = nested
+		}
+		if _, ok := dns["nameserver"].([]any); !ok {
+			return nil, fmt.Errorf("DNS 覆写缺少 nameserver 列表")
+		}
+		dns["enable"] = true
+		dns["listen"] = "127.0.0.1:1053"
+		cfg["dns"] = dns
+	}
+	if req.LogLevel != "" {
+		cfg["log-level"] = req.LogLevel
+	}
+	if req.Unified != nil {
+		cfg["unified-delay"] = *req.Unified
+	}
+	outBytes, err := yaml.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("marshal yaml failed: %w", err)
 	}
 
 	return &relayBuildResponse{
-		OK:                  true,
-		ValidNodeNames:      frontNames,
-        Rules: activeRules, Groups: groups,
+		OK:             true,
+		ValidNodeNames: frontNames,
+		Rules:          activeRules, Groups: groups,
 		SkippedNinjaNodes:   skippedNinja,
 		TotalParsed:         len(frontNames),
 		GeneratedConfigYAML: string(outBytes),
@@ -454,6 +465,17 @@ func parseSubscriptionProxies(raw string) ([]map[string]any, []string, []string)
 	return filterAndDedupeProxies(uris)
 }
 
+// Accept both provider spellings without changing the credential value.
+func normalizeNinja(p map[string]any) bool {
+	p["type"] = "ninja"
+	if _, exists := p["node-password"]; !exists {
+		p["node-password"] = p["node_password"]
+	}
+	delete(p, "node_password")
+	secret, _ := p["node-password"].(string)
+	return strings.TrimSpace(secret) != ""
+}
+
 func filterAndDedupeProxies(items []map[string]any) ([]map[string]any, []string, []string) {
 	valid := make([]map[string]any, 0, len(items))
 	names := make([]string, 0, len(items))
@@ -474,7 +496,7 @@ func filterAndDedupeProxies(items []map[string]any) ([]map[string]any, []string,
 			name = name + "-节点"
 		}
 
-		if pType == "ninja" {
+		if pType == "ninja" && !normalizeNinja(p) {
 			skippedNinja = append(skippedNinja, name)
 			continue
 		}

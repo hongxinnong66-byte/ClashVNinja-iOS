@@ -211,7 +211,7 @@ public final class RelayViewModel: ObservableObject {
         guard let preview = compile(.builtIn, "", candidate: content) else { return false }
         guard preview.validNodeNames?.isEmpty == false else {
             let ninja = preview.skippedNinjaNodes?.isEmpty == false || content.lowercased().contains("ninja://")
-            alertMessage = (ninja ? "检测到私有 Ninja 节点，当前内核无法连接。" : "未识别到支持的前置节点。") + "请在服务商后台选择「开源协议订阅系统 → Clash 订阅」。原节点已保留。"
+            alertMessage = (ninja ? "未找到可用的 Ninja YAML 节点，请检查 node-password 和订阅格式。" : "未识别到支持的前置节点。") + "请在服务商后台选择「开源协议订阅系统 → Clash 订阅」。原节点已保留。"
             return false
         }
         guard let result = compile(activeProfile, activeSource, candidate: content) else { return false }
@@ -369,7 +369,7 @@ public final class RelayViewModel: ObservableObject {
         }
 
         if let skipped = resp.skippedNinjaNodes, !skipped.isEmpty {
-            skippedNinjaWarning = "检测到 \(skipped.count) 个闭源私有 type: ninja 节点已自动跳过。请使用机场后台提供的「通用 Clash / Mihomo / Shadowrocket 订阅链接」作为前置节点源。"
+            skippedNinjaWarning = "检测到 \(skipped.count) 个 Ninja 节点缺少有效的 node-password，已跳过。"
         } else {
             skippedNinjaWarning = nil
         }

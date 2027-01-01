@@ -109,8 +109,8 @@ func configureProfile(cfg map[string]any, req relayBuildRequest, defaults []stri
 			for _, item := range items {
 				obj, _ := item.(map[string]any)
 				typ, _ := obj["type"].(string)
-				if key == "proxies" && strings.EqualFold(strings.TrimSpace(typ), "ninja") {
-					return nil, nil, fmt.Errorf("完整配置含私有 Ninja 节点，请使用开源协议的 Clash 订阅")
+				if key == "proxies" && strings.EqualFold(strings.TrimSpace(typ), "ninja") && !normalizeNinja(obj) {
+					return nil, nil, fmt.Errorf("Ninja 节点缺少有效的 node-password，请检查订阅格式")
 				}
 				add(obj)
 			}

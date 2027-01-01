@@ -87,7 +87,7 @@ jobs:
           test -s "$EXT/PacketTunnel"
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$EXT/Info.plist")" = "com.apple.networkextension.packet-tunnel"
           test "$(plutil -extract NSExtension.NSExtensionPrincipalClass raw "$EXT/Info.plist")" = "PacketTunnel.PacketTunnelProvider"
-          test "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist")" = "1.1.1"
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist")" = "1.2.0"
 
           mkdir -p dist/baristore/Payload dist/unsigned/Payload dist/trollstore/Payload
 
@@ -124,18 +124,18 @@ jobs:
       - name: Publish Direct HTTPS IPA Links to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.1
+          tag_name: v1.2.0
           target_commitish: ${{ github.sha }}
-          name: "Clash V-Ninja iOS 1.1.1 · 订阅导入保护与控制端口调整"
+          name: "Clash V-Ninja iOS 1.2.0 · Ninja YAML 实验版"
           body: |
-            不支持私有 Ninja 传输，请使用标准 Clash 订阅。
+            使用 kimoefox/Clash.Meta 第三方内核，实验性支持 Ninja YAML，未验证服务商兼容性。
             在「规则」导入 YAML，选择仅替换规则或完整配置。可切回默认规则。
             - LiveContainer 版内置 Mihomo，仅支持本地代理，容器内无法启用系统 TUN。
             - FullVPN 版包含 PacketTunnel，须独立签名安装，并为主应用及扩展配置相应 Network Extension 权限。
             - TrollStore 包仅适用于已支持它的设备。
             未在 iOS 27.3 真机验证。请勿公开包含订阅地址或密码的 YAML。
-          prerelease: false
-          make_latest: true
+          prerelease: true
+          make_latest: false
           overwrite_files: true
           files: |
             dist/ClashVNinja-BariStore-LiveContainer.ipa

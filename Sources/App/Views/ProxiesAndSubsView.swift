@@ -55,7 +55,7 @@ struct ProxiesAndSubsView: View {
             } header: {
                 Text("1. 前置机场订阅 (跳板专线池)")
             } footer: {
-                Text("私有 Ninja 请改用「开源协议订阅系统 → Clash 订阅」。支持标准 Clash.Meta (Mihomo) YAML 与 Base64 节点订阅（SS / Trojan / VLESS-Reality / VMess / Hysteria2 / AnyTLS）。更新时间：\(vm.subscriptionLastUpdated)")
+                Text("实验性支持 Ninja YAML。支持标准 Clash.Meta (Mihomo) YAML 与 Base64 节点订阅（SS / Trojan / VLESS-Reality / VMess / Hysteria2 / AnyTLS）。更新时间：\(vm.subscriptionLastUpdated)")
             }
 
             // 2. Multiple Static Residential SOCKS5 Pool
