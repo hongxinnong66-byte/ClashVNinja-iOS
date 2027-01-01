@@ -2,12 +2,19 @@ import SwiftUI
 
 struct ProxiesAndSubsView: View {
     @EnvironmentObject private var vm: RelayViewModel
+    @AppStorage("cvn.usage") var usage = ""
     @State private var showManualSubEditor = false
     @State private var showAddStaticSheet = false
     @State private var newStatic = Socks5EndpointModel(name: "住宅IP-2", server: "", port: 443)
 
     var body: some View {
         List {
+            Section {
+                NavigationLink { RulesView() } label: {
+                    Label("多配置与远程 YAML 订阅", systemImage: "square.stack")
+                }
+                if vm.activeProfile == .full { Text("当前使用完整 YAML，以下前置节点和住宅出口不参与该配置。").font(.caption).foregroundStyle(.orange) }
+            }
             // 1. Airport Front-Hop Subscription Section
             Section {
                 TextField("粘贴机场通用 Clash / V2Ray 订阅链接", text: $vm.subscriptionURL)
@@ -35,8 +42,9 @@ struct ProxiesAndSubsView: View {
                         showManualSubEditor = true
                     }
                     .font(.caption.weight(.semibold))
-                }
+                }.buttonStyle(.borderless)
 
+                if !usage.isEmpty { Text(usage).font(.footnote).foregroundStyle(.secondary) }
                 if let warning = vm.skippedNinjaWarning {
                     Text(warning)
                         .font(.caption2)

@@ -18,6 +18,8 @@ struct ProxyGroupsView: View {
     @State private var query = ""
     @State private var sort = 0
     @State private var error = ""
+    @AppStorage("cvn.delayURL") var delayURL = "https://www.gstatic.com/generate_204"
+    @AppStorage("cvn.nodeCompact") var compact = false
     @State private var testing = false
 
     private struct Response: Decodable { let proxies: [String:PolicyGroup] }
@@ -37,6 +39,9 @@ struct ProxyGroupsView: View {
     var body: some View {
         List {
             Section {
+                Picker("模式", selection: $vm.routingMode) {
+                    ForEach(ProxyRoutingMode.allCases) { mode in Text(mode.title).tag(mode) }
+                }.pickerStyle(.segmented)
                 NavigationLink { ProxiesAndSubsView() } label: { Label("订阅与静态 IP", systemImage: "tray.full") }
                 NavigationLink { RulesView() } label: { LabeledContent("配置", value: vm.currentName) }
             }
@@ -50,6 +55,12 @@ struct ProxyGroupsView: View {
                         Text("名称").tag(1)
                         Text("延迟").tag(2)
                     }.pickerStyle(.segmented)
+                    DisclosureGroup("测速与节点显示") {
+                        TextField("延迟测试链接", text: $delayURL)
+                            .keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Button("恢复默认测速地址") { delayURL = "https://www.gstatic.com/generate_204" }
+                        Toggle("隐藏节点详情", isOn: $compact)
+                    }
                     Button(testing ? "测速中…" : "测试本组延迟") { Task { await test(choices) } }
                         .disabled(testing || choices.isEmpty)
                     if !error.isEmpty { Text(error).foregroundStyle(.orange) }
@@ -72,7 +83,7 @@ struct ProxyGroupsView: View {
                                 Image(systemName: nodes[selected]?.now == name ? "checkmark.circle.fill" : "circle")
                                 VStack(alignment: .leading) {
                                     Text(name).foregroundStyle(.primary)
-                                    Text(nodes[name]?.type ?? "").font(.caption).foregroundStyle(.secondary)
+                                    if !compact { Text(nodes[name]?.type ?? "").font(.caption).foregroundStyle(.secondary) }
                                 }
                                 Spacer()
                                 if let ms = delay(name) {
@@ -94,6 +105,9 @@ struct ProxyGroupsView: View {
         }
         .navigationTitle("代理")
         .searchable(text: $query, prompt: "搜索节点")
+        .onChange(of: vm.routingMode) { mode in
+            if mode == .global && groups.contains("GLOBAL") { selected = "GLOBAL" }
+        }
         .refreshable { await refresh() }
         .task(id: vm.isConnected) {
             while vm.isConnected && !Task.isCancelled {
@@ -116,6 +130,7 @@ struct ProxyGroupsView: View {
     }
     func test(_ names: [String]) async {
         guard !testing else { return }
+        guard let url = URL(string: delayURL), let scheme = url.scheme, ["http","https"].contains(scheme), url.host != nil else { error = "请检查测速地址"; return }
         testing = true
         defer { testing = false }
         for i in stride(from: 0, to: names.count, by: 5) {

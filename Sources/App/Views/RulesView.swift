@@ -7,6 +7,8 @@ struct LocalProfile: Identifiable, Codable {
     var kind = ProfileKind.rules
     var yaml = ""
     var remote = ""
+    var usage: String?
+    var updated: Date?
     static var store: URL {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("RuleProfiles.json")
     }
@@ -23,7 +25,31 @@ struct RulesView: View {
     @State private var regex = false
     @State private var exact = false
     @State private var sensitive = false
+    @State private var updating = false
     @State private var draft = LocalProfile()
+    func updateAll() async {
+        guard !vm.isConnected && !vm.isTransitioning else { return }
+        updating = true
+        vm.isTransitioning = true
+        defer { updating = false; vm.isTransitioning = false }
+        var next = vm.profiles
+        var count = 0
+        var failed = [String]()
+        for i in next.indices where !next[i].remote.isEmpty {
+            do {
+                let updated = try await SubscriptionInfo.fetch(next[i])
+                guard vm.compile(updated.kind, updated.yaml) != nil else { failed.append(next[i].name); continue }
+                next[i] = updated
+                count += 1
+            } catch { failed.append(next[i].name) }
+        }
+        guard !vm.isConnected else { return }
+        do {
+            try vm.saveProfiles(next, active: vm.selectedProfileID)
+            vm.recompileConfiguration()
+            vm.alertMessage = "已更新 \(count) 份远程配置。" + (failed.isEmpty ? "" : "以下配置更新失败，保留本地版本：" + failed.joined(separator: "、"))
+        } catch { vm.alertMessage = error.localizedDescription }
+    }
     @State private var editing = false
 
     private var matches: [Int] {
@@ -40,6 +66,10 @@ struct RulesView: View {
     var body: some View {
         List {
             Section {
+                if vm.profiles.contains(where: { !$0.remote.isEmpty }) {
+                    Button(updating ? "更新中…" : "更新所有远程 YAML") { Task { await updateAll() } }
+                        .disabled(vm.isConnected || vm.isTransitioning)
+                }
                 Button { vm.activate(nil) } label: {
                     HStack {
                         Label("默认规则", systemImage: "lock.shield")
@@ -53,6 +83,8 @@ struct RulesView: View {
                             VStack(alignment: .leading) {
                                 Text(item.name).foregroundStyle(.primary)
                                 Text(item.kind.rawValue).font(.caption).foregroundStyle(.secondary)
+                                if let usage = item.usage { Text(usage).font(.caption2).foregroundStyle(.secondary) }
+                                if let date = item.updated { Text(date, style: .relative).font(.caption2).foregroundStyle(.secondary) }
                             }
                         }
                         Spacer()
@@ -63,7 +95,7 @@ struct RulesView: View {
                     }
                     .buttonStyle(.borderless)
                     .swipeActions {
-                        if vm.selectedProfileID != item.id {
+                        if !updating && vm.selectedProfileID != item.id {
                             Button("删除", role: .destructive) {
                                 do { try vm.saveProfiles(vm.profiles.filter { $0.id != item.id }, active: vm.selectedProfileID) }
                                 catch { vm.alertMessage = error.localizedDescription }
@@ -202,17 +234,12 @@ struct ProfileEditor: View {
     }
 
     func download() async {
-        guard let url = URL(string: item.remote.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https" else { message = "请输入 HTTPS 链接"; return }
         busy = true
         defer { busy = false }
         do {
-            var request = URLRequest(url: url, timeoutInterval: 20)
-            request.setValue("clash.meta/v1.19.27", forHTTPHeaderField: "User-Agent")
-            let (file, response) = try await URLSession.shared.download(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), http.url?.scheme == "https" else { message = "获取配置失败"; return }
-            let handle = try FileHandle(forReadingFrom: file)
-            defer { try? handle.close() }
-            load(try handle.read(upToCount: 4194305) ?? Data())
-        } catch { message = "获取失败，请检查订阅地址和网络。" }
+            let updated = try await SubscriptionInfo.fetch(item)
+            item = updated
+            load(Data(updated.yaml.utf8))
+        } catch { message = "获取失败，请检查 HTTPS 地址、网络和文件大小。" }
     }
 }

@@ -89,6 +89,8 @@ public final class RelayViewModel: ObservableObject {
     @Published var activeProfile: ProfileKind = .builtIn
     @Published var ruleLines: [String] = []
     @Published var groupNames: [String] = []
+    @Published var rates: [String: [Double]] = [:]
+    private var sampledAt = ProcessInfo.processInfo.systemUptime
     @Published var upTotal: Int64 = 0
     @Published var downTotal: Int64 = 0
     @Published var profiles: [LocalProfile] = []
@@ -227,6 +229,7 @@ public final class RelayViewModel: ObservableObject {
                 return
             }
 
+            defaults.set(SubscriptionInfo.summary(response as? HTTPURLResponse), forKey: "cvn.usage")
             subscriptionRawContent = content
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
@@ -292,6 +295,9 @@ public final class RelayViewModel: ObservableObject {
         }
 
         let req = GoRelayBuildRequestDTO(
+            dnsOverride: defaults.string(forKey: "cvn.dnsOverride") ?? "",
+            logLevel: defaults.string(forKey: "cvn.logLevel") ?? "",
+            unified: defaults.object(forKey: "cvn.unified") as? Bool,
             profile: kind.code, source: source,
             mode: routingMode.rawValue,
             mixedPort: 7890,
@@ -377,8 +383,12 @@ public final class RelayViewModel: ObservableObject {
         }
 
         let validStatic = staticEndpoints.contains { !$0.server.trimmingCharacters(in: .whitespaces).isEmpty && $0.port > 0 }
-        if !validStatic && activeProfile == .builtIn && subscriptionRawContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            alertMessage = "请先添加订阅或静态住宅节点，也可以在规则页导入完整配置。"
+        if activeProfile == .full && tunnelMode == .packetTunnel && compiledYAML.utf8.count > 4_194_304 {
+            alertMessage = "VPN 配置过大，请精简 YAML 后重试。"
+            return
+        }
+        if !validStatic && activeProfile == .builtIn {
+            alertMessage = "默认模式需要静态住宅节点。若有完整 YAML，请在「规则」导入并选「完整配置」。"
             return
         }
 
@@ -587,8 +597,10 @@ public final class RelayViewModel: ObservableObject {
 
     nonisolated static func measureNodeDelay(name: String) async -> Int? {
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
-        let urlStr = "http://127.0.0.1:9090/proxies/\(encoded)/delay?timeout=4500&url=http://www.gstatic.com/generate_204"
-        guard let url = URL(string: urlStr) else { return nil }
+        let target = UserDefaults.standard.string(forKey: "cvn.delayURL") ?? "https://www.gstatic.com/generate_204"
+        var parts = URLComponents(string: "http://127.0.0.1:9090/proxies/\(encoded)/delay")
+        parts?.queryItems = [URLQueryItem(name: "timeout", value: "4500"), URLQueryItem(name: "url", value: target)]
+        guard let url = parts?.url else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = "GET"
         guard let (data, _) = try? await URLSession.shared.data(for: req),
@@ -715,6 +727,16 @@ public final class RelayViewModel: ObservableObject {
                 totalTrafficMB = Double(snap.uploadTotal + snap.downloadTotal) / (1024.0 * 1024.0)
                 upTotal = snap.uploadTotal
                 downTotal = snap.downloadTotal
+                let now = ProcessInfo.processInfo.systemUptime
+                let seconds = max(0.1, now - sampledAt)
+                sampledAt = now
+                let previous = Dictionary(activeConnections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                var next: [String:[Double]] = [:]
+                for current in snap.connections ?? [] {
+                    guard let old = previous[current.id] else { continue }
+                    next[current.id] = [max(0,Double(current.download-old.download)/seconds), max(0,Double(current.upload-old.upload)/seconds)]
+                }
+                rates = next
                 activeConnections = snap.connections ?? []
             }
         }

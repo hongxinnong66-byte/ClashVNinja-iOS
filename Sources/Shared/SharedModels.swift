@@ -195,6 +195,9 @@ enum ProfileKind: String, CaseIterable, Identifiable, Codable {
 }
 
 public struct GoRelayBuildRequestDTO: Codable {
+    let dnsOverride: String
+    let logLevel: String
+    let unified: Bool?
     let profile: String
     let source: String
     public let mode: String

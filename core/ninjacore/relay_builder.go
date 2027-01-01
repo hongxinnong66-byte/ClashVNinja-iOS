@@ -25,6 +25,9 @@ type socks5Endpoint struct {
 
 // relayBuildRequest is passed as JSON from SwiftUI to build an optimized Mihomo YAML.
 type relayBuildRequest struct {
+    DNSOverride string
+    LogLevel string
+    Unified *bool
     Profile string
     Source string
 	Mode              string           `json:"mode"`              // "rule", "global", "direct"
@@ -276,6 +279,19 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 
 	activeRules, groups, err := configureProfile(cfg, req, rules)
     if err != nil { return nil, err }
+    if req.DNSOverride != "" {
+        var dns map[string]any
+        if err := yaml.Unmarshal([]byte(req.DNSOverride), &dns); err != nil || len(dns)==0 {
+            return nil, fmt.Errorf("DNS 覆写需要有效的 YAML 映射")
+        }
+        if nested, ok := dns["dns"].(map[string]any); ok { dns=nested }
+        if _,ok:=dns["nameserver"].([]any); !ok {return nil,fmt.Errorf("DNS 覆写缺少 nameserver 列表")}
+        dns["enable"]=true
+        dns["listen"]="127.0.0.1:1053"
+        cfg["dns"]=dns
+    }
+    if req.LogLevel!="" { cfg["log-level"]=req.LogLevel }
+    if req.Unified!=nil { cfg["unified-delay"]=*req.Unified }
     outBytes, err := yaml.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("marshal yaml failed: %w", err)

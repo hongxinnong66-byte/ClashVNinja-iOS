@@ -35,3 +35,12 @@ func TestSwitch(t *testing.T) {
         if _,err:=buildRelayInternal(string(input));err==nil {t.Fatal("accepted malformed YAML")}
     }
 }
+
+func TestDNS(t *testing.T) {
+    r:=relayBuildRequest{DNSOverride:"nameserver: [1.1.1.1]"}
+    b,_:=json.Marshal(r)
+    if _,err:=buildRelayInternal(string(b));err!=nil{t.Fatal(err)}
+    r.DNSOverride="bad: true"
+    b,_=json.Marshal(r)
+    if _,err:=buildRelayInternal(string(b));err==nil{t.Fatal("missing nameserver")}
+}

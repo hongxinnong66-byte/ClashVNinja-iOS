@@ -10,12 +10,17 @@ struct ActiveConnectionsView: View {
     @State private var order = 0
     @State private var paused = false
     @State private var frozen: [ActiveConnectionItem] = []
+    @State private var frozenRates: [String:[Double]] = [:]
+    private func speed(_ item: ActiveConnectionItem, _ index: Int) -> Double {
+        (paused ? frozenRates : vm.rates)[item.id]?[index] ?? 0
+    }
     private var visible: [ActiveConnectionItem] {
         let items = (paused ? frozen : vm.activeConnections).filter {
             query.isEmpty || [$0.metadata.host, $0.metadata.destinationIP, $0.metadata.network, $0.rule, $0.chains.joined(separator: " ")].joined(separator: " ").localizedCaseInsensitiveContains(query)
         }
         if order == 1 { return items.sorted { $0.download > $1.download } }
         if order == 2 { return items.sorted { $0.upload > $1.upload } }
+        if order >= 3 { return items.sorted { speed($0,order-3) > speed($1,order-3) } }
         return items.sorted { $0.start > $1.start }
     }
     func close(_ id: String = "") {
@@ -55,6 +60,8 @@ struct ActiveConnectionsView: View {
                                 .foregroundStyle(.blue)
                         }
 
+                        Text(String(format: "↑ %.1f KB/s   ↓ %.1f KB/s", speed(item,1)/1024, speed(item,0)/1024))
+                            .font(.caption2.monospacedDigit()).foregroundStyle(.blue)
                         Text("链路: \(item.chains.reversed().joined(separator: " → "))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -86,8 +93,10 @@ struct ActiveConnectionsView: View {
                     Text("最新").tag(0)
                     Text("下载量").tag(1)
                     Text("上传量").tag(2)
+                    Text("下载速度").tag(3)
+                    Text("上传速度").tag(4)
                 }
-                Button(paused ? "继续刷新" : "暂停刷新") { frozen = vm.activeConnections; paused.toggle() }
+                Button(paused ? "继续刷新" : "暂停刷新") { frozen = vm.activeConnections; frozenRates = vm.rates; paused.toggle() }
                 Button("断开全部", role: .destructive) { confirmClose = true }
             } label: { Image(systemName: "ellipsis.circle") }
             .disabled(!vm.isConnected)
@@ -146,7 +155,7 @@ struct SpeedOptimizationView: View {
                     set: { vm.enableTCPFast = $0; triggerApply() }
                 )) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("TCP 并发握手 + 统一延迟计算")
+                        Text("TCP 并发握手")
                             .font(.subheadline.weight(.semibold))
                         Text("启用 Mihomo tcp-concurrent，多 IP 目标并发选最快握手通道")
                             .font(.caption2)

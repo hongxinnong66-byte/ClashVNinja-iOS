@@ -3,6 +3,10 @@ import SwiftUI
 struct ToolsView: View {
     @EnvironmentObject var vm: RelayViewModel
     @AppStorage("cvn.theme") var theme = 0
+    @AppStorage("cvn.logLevel") var logLevel = ""
+    @AppStorage("cvn.dnsOverride") var overrideText = ""
+    @AppStorage("cvn.unified") var unified = true
+    @State private var dns = ""
     @State private var version = ""
     var body: some View {
         List {
@@ -20,6 +24,28 @@ struct ToolsView: View {
                 }
                 Toggle("本地代理后台音频", isOn: $vm.enableBackgroundKeepAlive)
                     .disabled(vm.isConnected)
+                Picker("内核日志等级", selection: $logLevel) {
+                    Text("配置默认").tag("")
+                    ForEach(["debug", "info", "warning", "error", "silent"], id: \.self) { Text($0) }
+                }.disabled(vm.isConnected)
+                Toggle("统一延迟", isOn: $unified).disabled(vm.isConnected)
+                DisclosureGroup(overrideText.isEmpty ? "DNS 覆写 · 未启用" : "DNS 覆写 · 已启用") {
+                    Text("输入 DNS 段 YAML，保存后覆盖所有配置的 DNS。清空并保存可恢复。").font(.caption)
+                    TextEditor(text: $dns).font(.caption.monospaced()).frame(minHeight: 142)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    HStack {
+                        Button("示例") { dns = "nameserver:\n  - https://223.5.5.5/dns-query\n  - https://120.53.53.53/dns-query\nenhanced-mode: fake-ip\n" }
+                        Spacer()
+                        Button("清空") { dns = "" }
+                        Spacer()
+                        Button("保存") {
+                            let previous = overrideText
+                            overrideText = dns.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !vm.recompileConfiguration() { overrideText = previous }
+                            else { vm.alertMessage = "DNS 设置已保存，将在下次启动时使用。" }
+                        }
+                    }.buttonStyle(.borderless)
+                }.disabled(vm.isConnected || vm.isTransitioning)
                 if vm.isConnected {
                     Button("重新加载当前配置") { Task { await vm.hotReloadRunningEngine() } }
                 }
@@ -36,6 +62,7 @@ struct ToolsView: View {
                 Text("LiveContainer 内只能用本地代理。TUN 需独立安装 FullVPN，保留 PacketTunnel 扩展，主应用和扩展均须获得相应签名授权。").font(.footnote).foregroundStyle(.secondary)
             }
         }.navigationTitle("更多")
+        .onAppear { dns = overrideText }
         .task(id: vm.isConnected) {
             version = ""
             if vm.isConnected, let data = try? await Controller.request("version"),
@@ -127,6 +154,13 @@ struct SiteTestsView: View {
                 }
             } header: { Text("IP 信息") } footer: { Text("手动检测会通过本地代理访问 ipinfo.io。") }
             Section {
+                Button("添加常用服务测试") {
+                    var sitesToTest = urls
+                    for site in ["https://www.bilibili.com","https://ani.gamer.com.tw","https://chatgpt.com","https://www.disneyplus.com","https://gemini.google.com","https://www.netflix.com"] where !sitesToTest.contains(site) {
+                        sitesToTest.append(site)
+                    }
+                    sites = sitesToTest.joined(separator: "\n")
+                }
                 ForEach(urls, id: \.self) { site in
                     Button { Task { await test([site]) } } label: {
                         LabeledContent(URL(string: site)?.host ?? site, value: results[site] ?? "测试")
@@ -145,7 +179,7 @@ struct SiteTestsView: View {
                     }
                 }
                 Button("测试全部") { Task { await test(urls) } }.disabled(busy || !vm.isConnected)
-            } header: { Text("网站测试") } footer: { Text("启动代理后点按测试。结果为经过当前策略的 HTTPS 请求耗时与状态码。") }
+            } header: { Text("网站测试") } footer: { Text("启动代理后点按测试。结果为经过当前策略的 HTTPS 请求耗时与状态码，不能证明地区或账号已解锁。") }
         }.navigationTitle("测试")
     }
 
