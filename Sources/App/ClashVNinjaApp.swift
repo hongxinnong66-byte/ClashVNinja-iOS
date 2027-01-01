@@ -15,7 +15,6 @@ struct ClashVNinjaApp: App {
 struct MainTabContainerView: View {
     @EnvironmentObject private var vm: RelayViewModel
 
-    @AppStorage("cvn.theme") var theme = 0
     var body: some View {
         TabView {
             NavigationStack {
@@ -26,14 +25,11 @@ struct MainTabContainerView: View {
             }
 
             NavigationStack {
-                ProxyGroupsView()
+                ProxiesAndSubsView()
             }
             .tabItem {
-                Label("代理", systemImage: "point.3.connected.trianglepath.dotted")
+                Label("节点与订阅", systemImage: "point.3.connected.trianglepath.dotted")
             }
-
-            NavigationStack { RulesView() }
-                .tabItem { Label("规则", systemImage: "arrow.triangle.branch") }
 
             NavigationStack {
                 ActiveConnectionsView()
@@ -43,13 +39,12 @@ struct MainTabContainerView: View {
             }
 
             NavigationStack {
-                ToolsView()
+                SpeedOptimizationView()
             }
             .tabItem {
-                Label("更多", systemImage: "ellipsis.circle.fill")
+                Label("中转加速", systemImage: "bolt.shield.fill")
             }
         }
-        .preferredColorScheme(theme == 0 ? nil : (theme == 1 ? .light : .dark))
         .tint(Color(red: 0.09, green: 0.47, blue: 0.95))
         .alert("提示", isPresented: Binding(
             get: { vm.alertMessage != nil },

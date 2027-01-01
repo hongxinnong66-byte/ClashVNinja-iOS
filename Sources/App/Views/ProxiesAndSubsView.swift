@@ -2,20 +2,12 @@ import SwiftUI
 
 struct ProxiesAndSubsView: View {
     @EnvironmentObject private var vm: RelayViewModel
-    @AppStorage("cvn.usage") var usage = ""
-    @State private var draft = ""
     @State private var showManualSubEditor = false
     @State private var showAddStaticSheet = false
     @State private var newStatic = Socks5EndpointModel(name: "住宅IP-2", server: "", port: 443)
 
     var body: some View {
         List {
-            Section {
-                NavigationLink { RulesView() } label: {
-                    Label("多配置与远程 YAML 订阅", systemImage: "square.stack")
-                }
-                if vm.activeProfile == .full { Text("当前使用完整 YAML，以下前置节点和住宅出口不参与该配置。").font(.caption).foregroundStyle(.orange) }
-            }
             // 1. Airport Front-Hop Subscription Section
             Section {
                 TextField("粘贴机场通用 Clash / V2Ray 订阅链接", text: $vm.subscriptionURL)
@@ -40,13 +32,11 @@ struct ProxiesAndSubsView: View {
                     Spacer()
 
                     Button("手动粘贴节点 / YAML") {
-                        draft = vm.subscriptionRawContent
                         showManualSubEditor = true
                     }
                     .font(.caption.weight(.semibold))
-                }.buttonStyle(.borderless)
+                }
 
-                if !usage.isEmpty { Text(usage).font(.footnote).foregroundStyle(.secondary) }
                 if let warning = vm.skippedNinjaWarning {
                     Text(warning)
                         .font(.caption2)
@@ -55,7 +45,7 @@ struct ProxiesAndSubsView: View {
             } header: {
                 Text("1. 前置机场订阅 (跳板专线池)")
             } footer: {
-                Text("私有 Ninja 请改用「开源协议订阅系统 → Clash 订阅」。支持标准 Clash.Meta (Mihomo) YAML 与 Base64 节点订阅（SS / Trojan / VLESS-Reality / VMess / Hysteria2 / AnyTLS）。更新时间：\(vm.subscriptionLastUpdated)")
+                Text("已原生支持 Ninja 2.0 专属加密订阅（type: ninja + #!PASS-INFO，如牧牛云专有订阅）及通用 Clash.Meta / Base64 节点订阅。更新时间：\(vm.subscriptionLastUpdated)")
             }
 
             // 2. Multiple Static Residential SOCKS5 Pool
@@ -190,7 +180,7 @@ struct ProxiesAndSubsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
 
-                TextEditor(text: $draft)
+                TextEditor(text: $vm.subscriptionRawContent)
                     .font(.caption.monospaced())
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color(UIColor.secondarySystemBackground)))
@@ -202,10 +192,9 @@ struct ProxiesAndSubsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("解析并应用") {
+                        vm.recompileConfiguration()
+                        Task { await vm.hotReloadRunningEngine() }
                         showManualSubEditor = false
-                        if vm.importFrontNodes(draft), vm.isConnected, vm.activeProfile != .full {
-                            Task { await vm.hotReloadRunningEngine() }
-                        }
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) {

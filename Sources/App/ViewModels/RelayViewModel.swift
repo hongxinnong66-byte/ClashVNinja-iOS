@@ -86,29 +86,13 @@ public final class RelayViewModel: ObservableObject {
     @Published public var exitIPInfo: ExitIPCheckResult?
     @Published public var isCheckingExitIP: Bool = false
 
-    @Published var activeProfile: ProfileKind = .builtIn
-    @Published var ruleLines: [String] = []
-    @Published var groupNames: [String] = []
-    @Published var rates: [String: [Double]] = [:]
-    private var sampledAt = ProcessInfo.processInfo.systemUptime
-    @Published var upTotal: Int64 = 0
-    @Published var downTotal: Int64 = 0
-    @Published var profiles: [LocalProfile] = []
-    @Published var selectedProfileID: UUID?
-    var currentName: String { profiles.first { $0.id == selectedProfileID }?.name ?? "默认规则" }
-    var activeSource: String { profiles.first { $0.id == selectedProfileID }?.yaml ?? "" }
-    var extensionID: String? {
-        guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("PacketTunnel.appex") else { return nil }
-        return Bundle(url: url)?.bundleIdentifier
-    }
-
     private let defaults = UserDefaults.standard
     private var vpnManager: NETunnelProviderManager?
     private var vpnObserver: NSObjectProtocol?
     private var telemetryTimer: Timer?
     private var prevUploadTotal: Int64 = 0
     private var prevDownloadTotal: Int64 = 0
-    private let controllerBaseURL = URL(string: "http://127.0.0.1:19786")!
+    private let controllerBaseURL = URL(string: "http://127.0.0.1:9090")!
 
     public init() {
         self.subscriptionURL = defaults.string(forKey: "cvn.subURL") ?? ""
@@ -147,14 +131,6 @@ public final class RelayViewModel: ObservableObject {
         self.customProxyText = defaults.string(forKey: "cvn.customProxy") ?? ""
         self.enableBackgroundKeepAlive = defaults.object(forKey: "cvn.bgKeepAlive") as? Bool ?? true
 
-        if let saved = try? Data(contentsOf: LocalProfile.store),
-           let library = try? JSONDecoder().decode(ProfileLibrary.self, from: saved) {
-            profiles = library.items
-            if let current = profiles.first(where: { $0.id == library.active }) {
-                activeProfile = current.kind
-                selectedProfileID = current.id
-            }
-        }
         // Seed empty waveform points
         let now = Date()
         self.trafficHistory = (0..<30).map { i in
@@ -203,26 +179,9 @@ public final class RelayViewModel: ObservableObject {
 
     // MARK: - Subscription Fetcher
 
-    func importFrontNodes(_ content: String) -> Bool {
-        guard content.utf8.count <= 4_194_304 else {
-            alertMessage = "订阅超过 4 MB，未替换节点。"
-            return false
-        }
-        guard let preview = compile(.builtIn, "", candidate: content) else { return false }
-        guard preview.validNodeNames?.isEmpty == false else {
-            let ninja = preview.skippedNinjaNodes?.isEmpty == false || content.lowercased().contains("ninja://")
-            alertMessage = (ninja ? "检测到私有 Ninja 节点，当前内核无法连接。" : "未识别到支持的前置节点。") + "请在服务商后台选择「开源协议订阅系统 → Clash 订阅」。原节点已保留。"
-            return false
-        }
-        guard let result = compile(activeProfile, activeSource, candidate: content) else { return false }
-        subscriptionRawContent = content
-        accept(result)
-        return true
-    }
-
     public func updateSubscription() async {
         let trimmed = subscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+        guard let url = URL(string: trimmed), url.scheme?.hasPrefix("http") == true else {
             alertMessage = "请输入有效的 http/https 机场订阅链接，或直接在下方粘贴 Clash YAML / 节点链接。"
             return
         }
@@ -231,28 +190,15 @@ public final class RelayViewModel: ObservableObject {
         defer { isTransitioning = false }
 
         do {
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-            // Use standard Mihomo User-Agent so airports return standard Mihomo protocols (Trojan/SS/VLESS/Hy2)
-            // instead of proprietary closed-source desktop-only node formats.
-            request.setValue("clash.meta/v1.19.10", forHTTPHeaderField: "User-Agent")
+            let content = try await SubscriptionHTTPClient.shared.fetchSubscription(from: url)
 
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                alertMessage = http.statusCode == 403 ? "服务器拒绝订阅（403），原节点已保留。请检查订阅有效期和访问权限。若使用 Ninja 专用链接，请改用开源协议的 Clash 订阅。" : "订阅请求失败（HTTP \(http.statusCode)）"
-                return
-            }
-            guard let content = String(data: data, encoding: .utf8), !content.isEmpty else {
-                alertMessage = "订阅返回内容为空"
-                return
-            }
-
-            guard importFrontNodes(content) else { return }
-            defaults.set(SubscriptionInfo.summary(response as? HTTPURLResponse), forKey: "cvn.usage")
+            subscriptionRawContent = content
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             subscriptionLastUpdated = formatter.string(from: Date())
+            recompileConfiguration()
 
-            if isConnected && activeProfile != .full {
+            if isConnected {
                 await hotReloadRunningEngine()
             }
         } catch {
@@ -262,41 +208,8 @@ public final class RelayViewModel: ObservableObject {
 
     // MARK: - Go Core Relay YAML Compilation
 
-    func saveProfiles(_ items: [LocalProfile], active: UUID?) throws {
-        let data = try JSONEncoder().encode(ProfileLibrary(items: items, active: active))
-        try data.write(to: LocalProfile.store, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        profiles = items
-        selectedProfileID = active
-        activeProfile = items.first { $0.id == active }?.kind ?? .builtIn
-    }
-
-    func activate(_ profile: LocalProfile?) {
-        guard !isConnected && !isTransitioning else {
-            alertMessage = "请先断开连接，再切换规则配置。"
-            return
-        }
-        guard let result = compile(profile?.kind ?? .builtIn, profile?.yaml ?? "") else { return }
-        var next = profiles
-        if let profile {
-            if let i = next.firstIndex(where: { $0.id == profile.id }) { next[i] = profile }
-            else { next.append(profile) }
-        }
-        do {
-            try saveProfiles(next, active: profile?.id)
-            accept(result)
-            if routingMode != .rule { routingMode = .rule }
-            alertMessage = "已选择「\(currentName)」。启动时将由 Mihomo 检查节点和策略引用。"
-        } catch { alertMessage = error.localizedDescription }
-    }
-
     @discardableResult
     public func recompileConfiguration() -> Bool {
-        guard let resp = compile(activeProfile, activeSource) else { return false }
-        accept(resp)
-        return true
-    }
-
-    func compile(_ kind: ProfileKind, _ source: String, candidate: String? = nil) -> GoRelayBuildResponseDTO? {
         let endpointsDTO = staticEndpoints.map {
             GoSocks5DTO(
                 name: $0.name,
@@ -311,16 +224,12 @@ public final class RelayViewModel: ObservableObject {
         }
 
         let req = GoRelayBuildRequestDTO(
-            dnsOverride: defaults.string(forKey: "cvn.dnsOverride") ?? "",
-            logLevel: defaults.string(forKey: "cvn.logLevel") ?? "",
-            unified: defaults.object(forKey: "cvn.unified") as? Bool,
-            profile: kind.code, source: source,
             mode: routingMode.rawValue,
             mixedPort: 7890,
             socksPort: 1080,
-            controllerAddr: "127.0.0.1:19786",
+            controllerAddr: "127.0.0.1:9090",
             controllerSecret: "",
-            subscriptionRaw: candidate ?? subscriptionRawContent,
+            subscriptionRaw: subscriptionRawContent,
             staticEndpoints: endpointsDTO,
             activeStaticName: activeStaticName,
             blockQuicUDP: blockQuicUDP,
@@ -333,27 +242,21 @@ public final class RelayViewModel: ObservableObject {
 
         guard let reqData = try? JSONEncoder().encode(req),
               let reqString = String(data: reqData, encoding: .utf8) else {
-            return nil
+            return false
         }
 
         let respJSON = NinjacoreCompileRelayJSON(reqString)
         guard let respData = respJSON.data(using: .utf8),
               let resp = try? JSONDecoder().decode(GoRelayBuildResponseDTO.self, from: respData) else {
             alertMessage = "内核配置编译器返回格式异常"
-            return nil
+            return false
         }
 
         if !resp.ok {
-            alertMessage = "配置未通过检查：\(resp.error ?? "未知错误")"
-            return nil
+            alertMessage = "生成中转配置失败：\(resp.error ?? "未知错误")"
+            return false
         }
 
-        return resp
-    }
-
-    private func accept(_ resp: GoRelayBuildResponseDTO) {
-        ruleLines = resp.Rules ?? []
-        groupNames = resp.Groups ?? []
         let valid = resp.validNodeNames ?? []
         var choices: [String] = []
         if enableAutoFastHop && !valid.isEmpty {
@@ -376,7 +279,11 @@ public final class RelayViewModel: ObservableObject {
 
         self.compiledYAML = resp.generatedConfigYAML ?? ""
 
-        if activeProfile == .full { skippedNinjaWarning = nil }
+        // Persist compiled config to shared working directory as backup
+        let dir = AppGroupHelper.workingDirectoryURL
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? self.compiledYAML.write(to: dir.appendingPathComponent("compiled_relay.yaml"), atomically: true, encoding: .utf8)
+        return true
     }
 
     // MARK: - Start / Stop Proxy Engine
@@ -392,19 +299,14 @@ public final class RelayViewModel: ObservableObject {
     }
 
     public func startEngine() async {
-        guard !isConnected && !isTransitioning else { return }
         guard recompileConfiguration(), !compiledYAML.isEmpty else {
-            if alertMessage == nil { alertMessage = "无法生成配置，请检查规则页。" }
+            alertMessage = "配置生成失败，请检查静态住宅 SOCKS5 地址和端口。"
             return
         }
 
         let validStatic = staticEndpoints.contains { !$0.server.trimmingCharacters(in: .whitespaces).isEmpty && $0.port > 0 }
-        if activeProfile == .full && tunnelMode == .packetTunnel && compiledYAML.utf8.count > 4_194_304 {
-            alertMessage = "VPN 配置过大，请精简 YAML 后重试。"
-            return
-        }
-        if !validStatic && activeProfile == .builtIn {
-            alertMessage = "默认模式需要静态住宅节点。若有完整 YAML，请在「规则」导入并选「完整配置」。"
+        if !validStatic {
+            alertMessage = "请先在首页「静态住宅 SOCKS5」卡片填写住宅 IP 地址与端口。"
             return
         }
 
@@ -434,9 +336,6 @@ public final class RelayViewModel: ObservableObject {
         statusText = "已停止"
         uploadSpeedKBps = 0
         downloadSpeedKBps = 0
-        activeConnections = []
-        prevUploadTotal = 0
-        prevDownloadTotal = 0
     }
 
     private func startLocalForegroundProxy() {
@@ -454,24 +353,20 @@ public final class RelayViewModel: ObservableObject {
                 : "本地代理运行中 (HTTP :7890 / SOCKS5 :1080)"
             Task {
                 try? await Task.sleep(nanoseconds: 600_000_000)
-                guard activeProfile != .full else { return }
-                if selectedFrontHop != "DIRECT" { await selectProxyInMihomo(group: "⚡ 前置中转专线", target: selectedFrontHop) }
-                if staticEndpoints.contains(where: { $0.name == activeStaticName && !$0.server.isEmpty }) { await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName) }
+                await selectProxyInMihomo(group: "⚡ 前置中转专线", target: selectedFrontHop)
+                await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName)
             }
         }
     }
 
     private func startSystemPacketTunnel() async {
         do {
-            guard let provider = extensionID, hasBundledPacketTunnel else {
-                alertMessage = "未找到 PacketTunnel.appex。请使用保留扩展与网络扩展权限的 FullVPN 版。"
-                return
-            }
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            let manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == provider } ?? NETunnelProviderManager()
+            let manager = managers.first ?? NETunnelProviderManager()
 
             let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = provider
+            let mainBundleID = Bundle.main.bundleIdentifier ?? "com.clashvninja.ios"
+            proto.providerBundleIdentifier = "\(mainBundleID).PacketTunnel"
             proto.serverAddress = "Clash V-Ninja SOCKS5 Relay"
             // Pass compiled YAML directly in providerConfiguration so re-signed IPAs work even without App Groups!
             proto.providerConfiguration = [
@@ -494,9 +389,8 @@ public final class RelayViewModel: ObservableObject {
 
             Task {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
-                guard activeProfile != .full else { return }
-                if selectedFrontHop != "DIRECT" { await selectProxyInMihomo(group: "⚡ 前置中转专线", target: selectedFrontHop) }
-                if staticEndpoints.contains(where: { $0.name == activeStaticName && !$0.server.isEmpty }) { await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName) }
+                await selectProxyInMihomo(group: "⚡ 前置中转专线", target: selectedFrontHop)
+                await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName)
             }
         } catch {
             alertMessage = """
@@ -529,7 +423,8 @@ public final class RelayViewModel: ObservableObject {
     }
 
     public func hotReloadRunningEngine() async {
-        guard recompileConfiguration(), isConnected else { return }
+        recompileConfiguration()
+        guard isConnected else { return }
 
         if tunnelMode == .localProxy && NinjacoreIsRunning() {
             let err = NinjacoreReloadEngine(compiledYAML, 0)
@@ -542,45 +437,33 @@ public final class RelayViewModel: ObservableObject {
         if let session = vpnManager?.connection as? NETunnelProviderSession {
             let cmd = TunnelIPCRequest(action: "reload", configYAML: compiledYAML)
             if let payload = try? JSONEncoder().encode(cmd) {
-                guard let answer = try? await sendTunnelMessage(session: session, data: payload),
-                      let resp = try? JSONDecoder().decode(TunnelIPCResponse.self, from: answer) else {
-                    alertMessage = "隧道未响应，请重新连接。"
-                    return
-                }
-                if !resp.ok { alertMessage = resp.message ?? "隧道热更新失败" }
+                _ = try? await sendTunnelMessage(session: session, data: payload)
             }
         }
     }
 
     private func applyLiveModeOrReload() async {
-        guard recompileConfiguration(), isConnected else { return }
+        recompileConfiguration()
+        guard isConnected else { return }
         // Fast PATCH /configs via Mihomo REST controller
         guard let url = URL(string: "/configs", relativeTo: controllerBaseURL) else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "PATCH"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["mode": routingMode.rawValue])
-        guard let (_, response) = try? await URLSession.shared.data(for: req),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            alertMessage = "内核未接受修改，请检查运行状态和节点设置。"
-            return
-        }
+        _ = try? await URLSession.shared.data(for: req)
     }
 
-    func selectProxyInMihomo(group: String, target: String) async {
+    private func selectProxyInMihomo(group: String, target: String) async {
         guard isConnected else { return }
-        let encodedGroup = group.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? group
-        guard let url = URL(string: "http://127.0.0.1:19786/proxies/\(encodedGroup)") else { return }
+        let encodedGroup = group.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? group
+        guard let url = URL(string: "http://127.0.0.1:9090/proxies/\(encodedGroup)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.timeoutInterval = 3
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["name": target])
-        guard let (_, response) = try? await URLSession.shared.data(for: req),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            alertMessage = "内核未接受修改，请检查运行状态和节点设置。"
-            return
-        }
+        _ = try? await URLSession.shared.data(for: req)
     }
 
     // MARK: - Latency & Exit Residential IP Verification
@@ -611,12 +494,10 @@ public final class RelayViewModel: ObservableObject {
         }
     }
 
-    nonisolated static func measureNodeDelay(name: String) async -> Int? {
-        let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
-        let target = UserDefaults.standard.string(forKey: "cvn.delayURL") ?? "https://www.gstatic.com/generate_204"
-        var parts = URLComponents(string: "http://127.0.0.1:19786/proxies/\(encoded)/delay")
-        parts?.queryItems = [URLQueryItem(name: "timeout", value: "4500"), URLQueryItem(name: "url", value: target)]
-        guard let url = parts?.url else { return nil }
+    private nonisolated static func measureNodeDelay(name: String) async -> Int? {
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        let urlStr = "http://127.0.0.1:9090/proxies/\(encoded)/delay?timeout=4500&url=http://www.gstatic.com/generate_204"
+        guard let url = URL(string: urlStr) else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = "GET"
         guard let (data, _) = try? await URLSession.shared.data(for: req),
@@ -642,7 +523,6 @@ public final class RelayViewModel: ObservableObject {
             kCFNetworkProxiesHTTPEnable as String: 1,
             kCFNetworkProxiesHTTPProxy as String: "127.0.0.1",
             kCFNetworkProxiesHTTPPort as String: 7890,
-            "HTTPSEnable": 1,
             "HTTPSProxy": "127.0.0.1",
             "HTTPSPort": 7890
         ]
@@ -669,7 +549,6 @@ public final class RelayViewModel: ObservableObject {
             guard let self = self,
                   let conn = notification.object as? NEVPNConnection else { return }
             Task { @MainActor in
-                guard self.vpnManager?.connection === conn else { return }
                 self.applyVPNStatus(conn.status)
             }
         }
@@ -677,7 +556,7 @@ public final class RelayViewModel: ObservableObject {
 
     private func refreshVPNManagerState() async {
         if let managers = try? await NETunnelProviderManager.loadAllFromPreferences(),
-           let first = managers.first(where: { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == self.extensionID }) {
+           let first = managers.first {
             self.vpnManager = first
             applyVPNStatus(first.connection.status)
         }
@@ -687,10 +566,8 @@ public final class RelayViewModel: ObservableObject {
         if tunnelMode == .localProxy && NinjacoreIsRunning() {
             return
         }
-        isTransitioning = status == .connecting || status == .disconnecting || status == .reasserting
         switch status {
         case .connected:
-            tunnelMode = .packetTunnel
             isConnected = true
             statusText = "TUN 虚拟网卡已启用"
         case .connecting:
@@ -726,7 +603,7 @@ public final class RelayViewModel: ObservableObject {
         }
 
         // 1. Poll Mihomo /connections for byte totals & active stream list
-        if let url = URL(string: "http://127.0.0.1:19786/connections") {
+        if let url = URL(string: "http://127.0.0.1:9090/connections") {
             var req = URLRequest(url: url, timeoutInterval: 1.2)
             req.cachePolicy = .reloadIgnoringLocalCacheData
             if let (data, _) = try? await URLSession.shared.data(for: req),
@@ -741,19 +618,7 @@ public final class RelayViewModel: ObservableObject {
                 prevUploadTotal = snap.uploadTotal
                 prevDownloadTotal = snap.downloadTotal
                 totalTrafficMB = Double(snap.uploadTotal + snap.downloadTotal) / (1024.0 * 1024.0)
-                upTotal = snap.uploadTotal
-                downTotal = snap.downloadTotal
-                let now = ProcessInfo.processInfo.systemUptime
-                let seconds = max(0.1, now - sampledAt)
-                sampledAt = now
-                let previous = Dictionary(activeConnections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                var next: [String:[Double]] = [:]
-                for current in snap.connections ?? [] {
-                    guard let old = previous[current.id] else { continue }
-                    next[current.id] = [max(0,Double(current.download-old.download)/seconds), max(0,Double(current.upload-old.upload)/seconds)]
-                }
-                rates = next
-                activeConnections = snap.connections ?? []
+                activeConnections = Array((snap.connections ?? []).prefix(40))
             }
         }
 
@@ -778,8 +643,8 @@ public final class RelayViewModel: ObservableObject {
     private func appendTrafficSample(up: Double, down: Double) {
         var next = trafficHistory
         next.append(TrafficPoint(timestamp: Date(), upBytesPerSec: up, downBytesPerSec: down))
-        if next.count > 400 {
-            next.removeFirst(next.count - 400)
+        if next.count > 36 {
+            next.removeFirst(next.count - 36)
         }
         trafficHistory = next
     }
