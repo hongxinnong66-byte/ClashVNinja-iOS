@@ -68,6 +68,7 @@ jobs:
 
       - name: Compile iOS Release App (ARM64)
         run: |
+          set -o pipefail
           options=(-project ClashVNinja.xcodeproj -configuration Release -sdk iphoneos
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
             CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=YES)
