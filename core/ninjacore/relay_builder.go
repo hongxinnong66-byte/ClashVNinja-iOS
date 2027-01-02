@@ -251,41 +251,7 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 			"store-selected": true,
 			"store-fake-ip":  true,
 		},
-		"dns": map[string]any{
-			"enable":        true,
-			"ipv6":          !req.DisableIPv6,
-			"listen":        "127.0.0.1:1053",
-			"enhanced-mode": "fake-ip",
-			"fake-ip-range": "198.18.0.1/16",
-			"fake-ip-filter": []string{
-				"*.lan",
-				"*.local",
-				"localhost.ptlogin2.qq.com",
-				"+.srv.nintendo.net",
-				"+.stun.playstation.net",
-				"xbox.*.microsoft.com",
-				"+.msftconnecttest.com",
-				"+.msftncsi.com",
-				"time.*.com",
-				"time.*.gov",
-				"time.*.apple.com",
-				"ntp.*.com",
-				"+.pool.ntp.org",
-				"+.push.apple.com",
-			},
-			"default-nameserver": []string{
-				"223.5.5.5",
-				"119.29.29.29",
-			},
-			"proxy-server-nameserver": []string{
-				"https://223.5.5.5/dns-query",
-				"https://120.53.53.53/dns-query",
-			},
-			"nameserver": []string{
-				"https://223.5.5.5/dns-query",
-				"https://120.53.53.53/dns-query",
-			},
-		},
+		"dns":          defaultIOSDNS(!req.DisableIPv6),
 		"proxies":      allProxies,
 		"proxy-groups": proxyGroups,
 		"rules":        rules,
@@ -307,6 +273,47 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 		TotalParsed:         len(frontNames),
 		GeneratedConfigYAML: string(outBytes),
 	}, nil
+}
+
+func defaultIOSDNS(ipv6 bool) map[string]any {
+	return map[string]any{
+		"enable":        true,
+		"ipv6":          ipv6,
+		"listen":        "127.0.0.1:1053",
+		"enhanced-mode": "fake-ip",
+		"fake-ip-range": "198.18.0.1/16",
+		"fake-ip-filter": []string{
+			"*.lan",
+			"*.local",
+			"localhost",
+			"ip6-localhost",
+			"ip6-loopback",
+			"localhost.ptlogin2.qq.com",
+			"+.srv.nintendo.net",
+			"+.stun.playstation.net",
+			"xbox.*.microsoft.com",
+			"+.msftconnecttest.com",
+			"+.msftncsi.com",
+			"time.*.com",
+			"time.*.gov",
+			"time.*.apple.com",
+			"ntp.*.com",
+			"+.pool.ntp.org",
+			"+.push.apple.com",
+		},
+		"default-nameserver": []string{
+			"223.5.5.5",
+			"119.29.29.29",
+		},
+		"proxy-server-nameserver": []string{
+			"https://223.5.5.5/dns-query",
+			"https://120.53.53.53/dns-query",
+		},
+		"nameserver": []string{
+			"https://223.5.5.5/dns-query",
+			"https://120.53.53.53/dns-query",
+		},
+	}
 }
 
 func buildOptimizedIOSRules(req relayBuildRequest) []string {
@@ -428,8 +435,8 @@ func buildImportedConfig(req relayBuildRequest, cfg map[string]any) (*relayBuild
 	}
 	var doc struct {
 		Groups []map[string]any `yaml:"proxy-groups"`
-		Nodes []map[string]any `yaml:"proxies"`
-		Rules []string `yaml:"rules"`
+		Nodes  []map[string]any `yaml:"proxies"`
+		Rules  []string         `yaml:"rules"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("完整配置格式无效")

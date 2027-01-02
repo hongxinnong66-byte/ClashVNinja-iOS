@@ -149,6 +149,12 @@ func injectRuntimeTunOptions(rawYAML string, tunFd int) ([]byte, error) {
 	doc["geox-url"] = map[string]string{}
 
 	if tunFd > 0 {
+		// The packet tunnel directs system DNS to the virtual interface.
+		// Supply the app's DNS defaults when the imported document omits DNS.
+		if doc["dns"] == nil {
+			ipv6, _ := doc["ipv6"].(bool)
+			doc["dns"] = defaultIOSDNS(ipv6)
+		}
 		doc["tun"] = map[string]any{
 			"enable":                true,
 			"stack":                 "gvisor", // Must use gvisor on iOS fd-backed utun (avoids system/mixed TCP SYN-ACK drop)
