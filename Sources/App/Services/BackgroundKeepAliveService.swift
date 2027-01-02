@@ -86,7 +86,9 @@ public final class BackgroundKeepAliveService {
     private func startLocalPACServer() {
         guard pacListener == nil, let port = NWEndpoint.Port(rawValue: pacPort) else { return }
         do {
-            let listener = try NWListener(using: .tcp, on: port)
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
+            let listener = try NWListener(using: parameters)
             listener.newConnectionHandler = { [weak self] conn in
                 self?.handlePACConnection(conn)
             }
@@ -111,7 +113,8 @@ public final class BackgroundKeepAliveService {
                     shExpMatch(host, "*.local") ||
                     shExpMatch(host, "*.lan") ||
                     host === "localhost" ||
-                    host === "127.0.0.1") {
+                    /^127(?:[.][0-9]{1,3}){3}$/.test(host) ||
+                    host === "::1" || host === "[::1]") {
                     return "DIRECT";
                 }
                 return "PROXY 127.0.0.1:7890; SOCKS5 127.0.0.1:1080; DIRECT";

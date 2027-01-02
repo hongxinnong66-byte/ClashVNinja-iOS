@@ -39,7 +39,7 @@ PY
 
 echo "==> Tidying Go module dependencies..."
 cd "${CORE_DIR}"
-go get golang.org/x/mobile/bind@v0.0.0-20261210021432-8278c22f72ca
+go get -tool golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
 go mod tidy
 
 mkdir -p "${ROOT_DIR}/Frameworks"

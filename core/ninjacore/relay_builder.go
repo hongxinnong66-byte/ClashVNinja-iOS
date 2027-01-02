@@ -48,6 +48,8 @@ type relayBuildResponse struct {
 	ValidNodeNames      []string `json:"validNodeNames"`
 	SkippedNinjaNodes   []string `json:"skippedNinjaNodes"`
 	TotalParsed         int      `json:"totalParsed"`
+	FrontGroup          string   `json:"frontGroup,omitempty"`
+	ImportedConfig      bool     `json:"importedConfig,omitempty"`
 	GeneratedConfigYAML string   `json:"generatedConfigYAML"`
 }
 
@@ -89,6 +91,17 @@ func CompileRelayJSON(requestJSON string) string {
 	return string(b)
 }
 
+// IsSubscriptionConfig checks whether an HTTP response contains usable subscription data.
+func IsSubscriptionConfig(raw string) bool {
+	var full map[string]any
+	if yaml.Unmarshal([]byte(raw), &full) == nil && full["rules"] != nil {
+		_, err := buildImportedConfig(relayBuildRequest{Mode: "rule"}, full)
+		return err == nil
+	}
+	_, names, _ := parseSubscriptionProxies(raw)
+	return len(names) > 0
+}
+
 func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 	var req relayBuildRequest
 	if err := json.Unmarshal([]byte(requestJSON), &req); err != nil {
@@ -108,7 +121,15 @@ func buildRelayInternal(requestJSON string) (*relayBuildResponse, error) {
 		req.Mode = "rule"
 	}
 
+	var imported map[string]any
+	if yaml.Unmarshal([]byte(req.SubscriptionRaw), &imported) == nil && imported["rules"] != nil {
+		return buildImportedConfig(req, imported)
+	}
+
 	frontProxies, frontNames, skippedNinja := parseSubscriptionProxies(req.SubscriptionRaw)
+	if strings.TrimSpace(req.SubscriptionRaw) != "" && len(frontNames) == 0 {
+		return nil, fmt.Errorf("订阅没有可用节点，请检查响应格式")
+	}
 
 	// Build front-hop selector group ("⚡ 前置中转专线")
 	frontGroupChoices := make([]string, 0, len(frontNames)+2)
@@ -292,8 +313,8 @@ func buildOptimizedIOSRules(req relayBuildRequest) []string {
 	rules := make([]string, 0, 120)
 
 	// 1. Local & Private LAN immediate bypass
+	rules = append(rules, loopbackDirectRules...)
 	rules = append(rules,
-		"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
 		"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
@@ -392,6 +413,65 @@ func buildOptimizedIOSRules(req relayBuildRequest) []string {
 	return rules
 }
 
+var loopbackDirectRules = []string{
+	"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+	"IP-CIDR6,::1/128,DIRECT,no-resolve",
+	"DOMAIN,localhost,DIRECT",
+	"DOMAIN,ip6-localhost,DIRECT",
+	"DOMAIN,ip6-loopback,DIRECT",
+}
+
+func buildImportedConfig(req relayBuildRequest, cfg map[string]any) (*relayBuildResponse, error) {
+	raw, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Groups []map[string]any `yaml:"proxy-groups"`
+		Nodes []map[string]any `yaml:"proxies"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("完整配置格式无效")
+	}
+	cfg["rules"] = append(append([]string(nil), loopbackDirectRules...), doc.Rules...)
+	cfg["mode"] = req.Mode
+	cfg["mixed-port"] = req.MixedPort
+	cfg["socks-port"] = req.SocksPort
+	cfg["allow-lan"] = false
+	cfg["external-controller"] = req.ControllerAddr
+	delete(cfg, "external-controller-tls")
+	delete(cfg, "external-controller-unix")
+	delete(cfg, "external-controller-pipe")
+	delete(cfg, "listeners")
+	cfg["secret"] = req.ControllerSecret
+
+	// Populate the front-hop UI from the group referenced by the imported SOCKS5 exit.
+	resp := &relayBuildResponse{ImportedConfig: true}
+	for _, node := range doc.Nodes {
+		if node["type"] == "socks5" && strField(node, "dialer-proxy") != "" {
+			resp.FrontGroup = strField(node, "dialer-proxy")
+			break
+		}
+	}
+	for _, group := range doc.Groups {
+		if strField(group, "name") != resp.FrontGroup || group["type"] != "select" {
+			continue
+		}
+		choices, _ := group["proxies"].([]any)
+		for _, choice := range choices {
+			if name, ok := choice.(string); ok {
+				resp.ValidNodeNames = append(resp.ValidNodeNames, name)
+			}
+		}
+		break
+	}
+	resp.TotalParsed = len(doc.Nodes)
+	out, err := yaml.Marshal(cfg)
+	resp.GeneratedConfigYAML = string(out)
+	return resp, err
+}
+
 func parseSubscriptionProxies(raw string) ([]map[string]any, []string, []string) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -471,6 +551,7 @@ func filterAndDedupeProxies(items []map[string]any) ([]map[string]any, []string,
 			seen[name] = 1
 		}
 		p["name"] = name
+		p["type"] = pType
 		// Remove any existing dialer-proxy on front-hop airport nodes to prevent circular relay loops
 		delete(p, "dialer-proxy")
 
@@ -593,18 +674,25 @@ func parseShareURIs(text string) []map[string]any {
 				out = append(out, node)
 			}
 
-		case "socks5", "socks":
+		case "socks5", "socks", "http", "https":
 			if host == "" || port == 0 {
 				continue
 			}
 			pw, _ := u.User.Password()
+			proxyType := "socks5"
+			if scheme == "http" || scheme == "https" {
+				proxyType = "http"
+			}
 			node := map[string]any{
 				"name":     name,
-				"type":     "socks5",
+				"type":     proxyType,
 				"server":   host,
 				"port":     port,
 				"username": u.User.Username(),
 				"password": pw,
+			}
+			if scheme == "https" {
+				node["tls"] = true
 			}
 			out = append(out, node)
 		}

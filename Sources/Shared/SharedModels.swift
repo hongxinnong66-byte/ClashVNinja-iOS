@@ -206,6 +206,8 @@ public struct GoRelayBuildResponseDTO: Codable {
     public let skippedNinjaNodes: [String]?
     public let totalParsed: Int?
     public let generatedConfigYAML: String?
+    public let frontGroup: String?
+    public let importedConfig: Bool?
 }
 
 public struct GoMemoryStatsDTO: Codable {

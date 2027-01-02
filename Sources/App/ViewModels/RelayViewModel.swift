@@ -76,6 +76,8 @@ public final class RelayViewModel: ObservableObject {
     @Published public var isTestingLatency: Bool = false
 
     @Published public var compiledYAML: String = ""
+    private var importedConfig = false
+    private var frontGroup: String? = "⚡ 前置中转专线"
     @Published public var memoryAllocMB: Double = 0
     @Published public var uploadSpeedKBps: Double = 0
     @Published public var downloadSpeedKBps: Double = 0
@@ -181,7 +183,7 @@ public final class RelayViewModel: ObservableObject {
 
     public func updateSubscription() async {
         let trimmed = subscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), url.scheme?.hasPrefix("http") == true else {
+        guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
             alertMessage = "请输入有效的 http/https 机场订阅链接，或直接在下方粘贴 Clash YAML / 节点链接。"
             return
         }
@@ -192,11 +194,15 @@ public final class RelayViewModel: ObservableObject {
         do {
             let content = try await SubscriptionHTTPClient.shared.fetchSubscription(from: url)
 
+            let previous = subscriptionRawContent
             subscriptionRawContent = content
+            guard recompileConfiguration() else {
+                subscriptionRawContent = previous
+                return
+            }
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             subscriptionLastUpdated = formatter.string(from: Date())
-            recompileConfiguration()
 
             if isConnected {
                 await hotReloadRunningEngine()
@@ -257,13 +263,15 @@ public final class RelayViewModel: ObservableObject {
             return false
         }
 
+        importedConfig = resp.importedConfig == true
+        frontGroup = importedConfig ? resp.frontGroup : "⚡ 前置中转专线"
         let valid = resp.validNodeNames ?? []
         var choices: [String] = []
-        if enableAutoFastHop && !valid.isEmpty {
+        if !importedConfig && enableAutoFastHop && !valid.isEmpty {
             choices.append("🚀 自动最快专线")
         }
         choices.append(contentsOf: valid)
-        if choices.isEmpty {
+        if choices.isEmpty && !importedConfig {
             choices.append("DIRECT")
         }
         self.frontHopNodes = choices
@@ -300,12 +308,11 @@ public final class RelayViewModel: ObservableObject {
 
     public func startEngine() async {
         guard recompileConfiguration(), !compiledYAML.isEmpty else {
-            alertMessage = "配置生成失败，请检查静态住宅 SOCKS5 地址和端口。"
             return
         }
 
         let validStatic = staticEndpoints.contains { !$0.server.trimmingCharacters(in: .whitespaces).isEmpty && $0.port > 0 }
-        if !validStatic {
+        if !importedConfig && !validStatic {
             alertMessage = "请先在首页「静态住宅 SOCKS5」卡片填写住宅 IP 地址与端口。"
             return
         }
@@ -353,8 +360,12 @@ public final class RelayViewModel: ObservableObject {
                 : "本地代理运行中 (HTTP :7890 / SOCKS5 :1080)"
             Task {
                 try? await Task.sleep(nanoseconds: 600_000_000)
-                await selectProxyInMihomo(group: "⚡ 前置中转专线", target: selectedFrontHop)
-                await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName)
+                if !importedConfig, let frontGroup {
+                    await selectProxyInMihomo(group: frontGroup, target: selectedFrontHop)
+                }
+                if !importedConfig {
+                    await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName)
+                }
             }
         }
     }
@@ -389,8 +400,12 @@ public final class RelayViewModel: ObservableObject {
 
             Task {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
-                await selectProxyInMihomo(group: "⚡ 前置中转专线", target: selectedFrontHop)
-                await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName)
+                if !importedConfig, let frontGroup {
+                    await selectProxyInMihomo(group: frontGroup, target: selectedFrontHop)
+                }
+                if !importedConfig {
+                    await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: activeStaticName)
+                }
             }
         } catch {
             alertMessage = """
@@ -408,7 +423,8 @@ public final class RelayViewModel: ObservableObject {
     public func selectFrontHopNode(_ nodeName: String) {
         selectedFrontHop = nodeName
         Task {
-            await selectProxyInMihomo(group: "⚡ 前置中转专线", target: nodeName)
+            guard let frontGroup else { return }
+            await selectProxyInMihomo(group: frontGroup, target: nodeName)
         }
     }
 
@@ -416,15 +432,14 @@ public final class RelayViewModel: ObservableObject {
         activeStaticName = endpointName
         recompileConfiguration()
         Task {
-            if isConnected {
+            if isConnected && !importedConfig {
                 await selectProxyInMihomo(group: "🤖 AI 与住宅出口", target: endpointName)
             }
         }
     }
 
     public func hotReloadRunningEngine() async {
-        recompileConfiguration()
-        guard isConnected else { return }
+        guard recompileConfiguration(), isConnected else { return }
 
         if tunnelMode == .localProxy && NinjacoreIsRunning() {
             let err = NinjacoreReloadEngine(compiledYAML, 0)
@@ -437,14 +452,22 @@ public final class RelayViewModel: ObservableObject {
         if let session = vpnManager?.connection as? NETunnelProviderSession {
             let cmd = TunnelIPCRequest(action: "reload", configYAML: compiledYAML)
             if let payload = try? JSONEncoder().encode(cmd) {
-                _ = try? await sendTunnelMessage(session: session, data: payload)
+                do {
+                    guard let data = try await sendTunnelMessage(session: session, data: payload) else {
+                        alertMessage = "热重载失败：隧道未返回结果"
+                        return
+                    }
+                    let response = try JSONDecoder().decode(TunnelIPCResponse.self, from: data)
+                    if !response.ok { alertMessage = "热重载失败：\(response.message)" }
+                } catch {
+                    alertMessage = "热重载失败：\(error.localizedDescription)"
+                }
             }
         }
     }
 
     private func applyLiveModeOrReload() async {
-        recompileConfiguration()
-        guard isConnected else { return }
+        guard recompileConfiguration(), isConnected else { return }
         // Fast PATCH /configs via Mihomo REST controller
         guard let url = URL(string: "/configs", relativeTo: controllerBaseURL) else { return }
         var req = URLRequest(url: url)

@@ -116,8 +116,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         proxy.httpsServer = NEProxyServer(address: "127.0.0.1", port: 7890)
         proxy.excludeSimpleHostnames = true
         proxy.exceptionList = [
+            "127.0.0.0/8",
             "127.0.0.1",
+            "::1",
             "localhost",
+            "ip6-localhost",
+            "ip6-loopback",
             "*.local",
             "10.0.0.0/8",
             "172.16.0.0/12",

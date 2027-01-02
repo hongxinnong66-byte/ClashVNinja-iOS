@@ -1,4 +1,5 @@
 import Foundation
+import NinjaCore
 
 public final class SubscriptionHTTPClient {
     public static let shared = SubscriptionHTTPClient()
@@ -12,10 +13,7 @@ public final class SubscriptionHTTPClient {
     }()
 
     public func fetchSubscription(from url: URL) async throws -> String {
-        let isLikelyNinja = url.absoluteString.lowercased().contains("ninja")
-        let userAgents = isLikelyNinja
-            ? ["clash-ninja/2.5.3", "clash-ninja/unknown", "clash.meta/v1.19.36"]
-            : ["clash.meta/v1.19.36", "clash-ninja/2.5.3"]
+        let userAgents = ["clash-ninja/2.5.3", "clash.meta/v1.19.36"]
 
         var lastStatusCode: Int = 0
         var lastError: Error?
@@ -32,9 +30,10 @@ public final class SubscriptionHTTPClient {
                     if !(200...299).contains(http.statusCode) {
                         continue
                     }
+                    lastStatusCode = 0
                 }
                 if let text = String(data: data, encoding: .utf8),
-                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                   NinjacoreIsSubscriptionConfig(text) {
                     return text
                 }
             } catch {
@@ -52,7 +51,7 @@ public final class SubscriptionHTTPClient {
         throw lastError ?? NSError(
             domain: "SubscriptionHTTPClient",
             code: -1,
-            userInfo: [NSLocalizedDescriptionKey: "订阅内容为空或无法连接服务器"]
+            userInfo: [NSLocalizedDescriptionKey: "订阅响应不含可用配置"]
         )
     }
 
